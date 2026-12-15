@@ -1,6 +1,7 @@
 library(dplyr)
 library(readr)
 library(ggplot2)
+source("../One_Shifting/R/trans_labels.R")
 library(stringr)
 library(cowplot)
 
@@ -30,14 +31,19 @@ if (length(args) >= 5 && !is.na(args[5]) && args[5] != "") {
     stop("args5 must be the output directory.")
 }
 
-# args6 (optional): activation. Empty or "relu" = the original bubble_plot_summary_* files;
-# "gelu" / "leaky_relu" = the <activation>_bubble_plot_summary_* files of that run.
-if (length(args) >= 6 && !is.na(args[6]) && args[6] != "") {
+# args6 (optional): activation sensitivity mode. Not given (or empty) = the original analysis,
+# unchanged. "relu" / "gelu" / "leaky_relu" = VAE, DCA_mse and Transformer_denoise at that
+# activation, on the samples that have results for every activation (see sensitivity_sources).
+sensitivity_mode <- length(args) >= 6 && !is.na(args[6]) && args[6] != ""
+if (sensitivity_mode) {
     activation <- args[6]
+    if (!activation %in% c("relu", "gelu", "leaky_relu")) {
+        stop("args6 must be relu, gelu or leaky_relu, got: ", activation)
+    }
 } else {
     activation <- "relu"
 }
-file_prefix <- if (activation == "relu") "" else paste0(activation, "_")
+file_prefix <- if (!sensitivity_mode) "" else paste0(activation, "_")
 
 dir.create(OUT_DIR, recursive = TRUE, showWarnings = FALSE)
 
@@ -101,6 +107,70 @@ sample_info <- sample_info %>%
 sample_names <- sample_info$sample_name
 
 print(sample_names)
+
+# ============================================================
+# Activation sensitivity mode only (args6 given)
+# ============================================================
+
+# File each method is read from, per activation: "" = the original bubble_plot_summary_* file
+# (the method's default activation: relu for VAE / DCA_mse, gelu for Transformer_denoise),
+# "<activation>_" = the <activation>_bubble_plot_summary_* file of the extra run.
+sensitivity_sources <- list(
+    relu       = c(VAE = "",            DCA_mse = "",            Transformer_denoise = "relu_"),
+    gelu       = c(VAE = "gelu_",       DCA_mse = "gelu_",       Transformer_denoise = ""),
+    leaky_relu = c(VAE = "leaky_relu_", DCA_mse = "leaky_relu_", Transformer_denoise = "leaky_relu_")
+)
+
+# per-sample raw summary (all transformations, one best norm each), not the *_table_df.csv
+sensitivity_file <- function(sample_name, sample_base_dir, input_type, corr_dir, mode_suffix, prefix) {
+    file.path(
+        sample_base_dir,
+        paste0(sample_name, "_INPUT_", input_type),
+        paste0(
+            prefix,
+            "bubble_plot_summary_",
+            corr_dir,
+            "_",
+            corr_object_map[[corr_dir]],
+            "_",
+            sub("_no_scVI_mse$", "", mode_suffix),
+            ".csv"
+        )
+    )
+}
+
+if (sensitivity_mode) {
+    # A sample is kept only if the files of ALL activations exist for both input types and every
+    # corr_dir, so relu, gelu and leaky_relu are computed on the same samples. A sample with none
+    # of the activation files is left out with a message; one with only some of them stops the run.
+    all_prefixes <- unique(unlist(sensitivity_sources))
+    keep <- logical(nrow(sample_info))
+    for (i in seq_len(nrow(sample_info))) {
+        needed <- expand.grid(
+            input_type = input_types, corr_dir = corr_dirs, prefix = all_prefixes,
+            mode_suffix = unname(mode_suffix_map[data_modes]), stringsAsFactors = FALSE
+        )
+        needed$path <- vapply(seq_len(nrow(needed)), function(k) sensitivity_file(
+            sample_info$sample_name[i], sample_info$sample_base_dir[i], needed$input_type[k],
+            needed$corr_dir[k], needed$mode_suffix[k], needed$prefix[k]), character(1))
+        found <- file.exists(needed$path)
+        if (!any(found[needed$prefix != ""])) {
+            message("[Sensitivity] no activation results, sample left out: ", sample_info$sample_name[i])
+        } else if (!all(found)) {
+            stop("[Sensitivity] ", sample_info$sample_name[i], " has only part of the activation results; missing:\n",
+                 paste(needed$path[!found], collapse = "\n"))
+        } else {
+            keep[i] <- TRUE
+        }
+    }
+    sample_info <- sample_info[keep, ]
+    if (nrow(sample_info) == 0) {
+        stop("[Sensitivity] no selected sample has results for every activation.")
+    }
+    sample_names <- sample_info$sample_name
+    message("[Sensitivity] activation = ", activation, ", n = ", length(sample_names), " samples: ",
+            paste(sample_names, collapse = ", "))
+}
 
 
 # Function: per-sample ranks from a raw bubble summary, the same way
@@ -183,6 +253,58 @@ read_one_bubble_table <- function(sample_name, sample_base_dir, input_type, corr
         )
 
     return(df)
+}
+
+# Function (sensitivity mode only): one sample's VAE, DCA_mse and Transformer_denoise rows at
+# `activation`, each method from its own file (sensitivity_sources), ranked within
+# method x data_type x metric by rank_raw_bubble_summary. Missing, repeated or mismatched rows stop the run.
+read_sensitivity_bubble_table <- function(sample_name, sample_base_dir, input_type, corr_dir, mode_suffix) {
+    src <- sensitivity_sources[[activation]]
+    expected_data_type <- paste0(sample_name, "_", input_type)
+
+    parts <- lapply(names(src), function(m) {
+        file_path <- sensitivity_file(sample_name, sample_base_dir, input_type, corr_dir, mode_suffix, src[[m]])
+        if (!file.exists(file_path)) {
+            stop("[Missing] ", file_path)
+        }
+        df <- read_csv(file_path, show_col_types = FALSE) %>%
+            filter(method == m) %>%
+            mutate(norm = as.character(norm))
+        if (nrow(df) == 0) {
+            stop("No ", m, " rows in ", file_path)
+        }
+        if (any(df$data_type != expected_data_type)) {
+            stop("data_type other than ", expected_data_type, " in ", file_path)
+        }
+        if (any(duplicated(df[, c("method", "data_type", "metric", "trans")]))) {
+            stop("Repeated ", m, " rows (same metric and trans) in ", file_path)
+        }
+        if (!setequal(tolower(df$metric), c("pearson", "spearman"))) {
+            stop(m, " lacks pearson or spearman rows in ", file_path)
+        }
+        df %>%
+            mutate(
+                activation_source = if (src[[m]] == "") "default" else sub("_$", "", src[[m]]),
+                source_file = file_path
+            )
+    })
+    df <- bind_rows(parts)
+
+    trans_sets <- df %>%
+        group_by(method, metric) %>%
+        summarise(trans_set = paste(sort(unique(trans)), collapse = " | "), .groups = "drop")
+    if (n_distinct(trans_sets$trans_set) != 1) {
+        stop("Methods / metrics cover different transformations for ", expected_data_type, ":\n",
+             paste(trans_sets$method, trans_sets$metric, trans_sets$trans_set, collapse = "\n"))
+    }
+
+    rank_raw_bubble_summary(df) %>%
+        mutate(
+            sample_name = sample_name,
+            input_type = input_type,
+            corr_dir = corr_dir,
+            mode_suffix = mode_suffix
+        )
 }
 
 # Function: aggregate across samples
@@ -333,7 +455,7 @@ plot_metric_bubble <- function(avg_df, metric_name, title_text, out_png) {
             x = x_group,
             y = trans
         )
-    ) + geom_point(
+    ) + scale_y_discrete(labels = trans_labels) + geom_point(
             data = plot_df_diff,
             aes(
                 size = bubble_rank_residual,
@@ -393,8 +515,8 @@ plot_metric_bubble <- function(avg_df, metric_name, title_text, out_png) {
                 title = title_text,
                 x = NULL,
                 y = NULL,
-                color = "Average mean\nr_recon - r_input",
-                fill = "Average mean\nperformance"
+                color = "Average mean\n(r_recon - r_input)",
+                fill = "Average mean\nr_recon"
             ) + theme_minimal(base_size = 12) +
                 theme(
                     axis.text.x = element_text(angle = 45, hjust = 1, size = 8),
@@ -477,7 +599,7 @@ plot_metric_bubble <- function(avg_df, metric_name, title_text, out_png) {
 
 # Main
 all_aggregated <- list()
-title_tag <- if (activation == "relu") "" else paste0(" (", activation, ")")
+title_tag <- if (!sensitivity_mode) "" else paste0("\n", activation, ", n = ", nrow(sample_info))
 
 for (input_type in input_types) {
     for (data_mode in data_modes) {
@@ -494,6 +616,15 @@ for (input_type in input_types) {
         for (corr_dir in corr_dirs) {
 
             df_list <- lapply(seq_len(nrow(sample_info)), function(i) {
+                if (sensitivity_mode) {
+                    return(read_sensitivity_bubble_table(
+                        sample_name = sample_info$sample_name[i],
+                        sample_base_dir = sample_info$sample_base_dir[i],
+                        input_type = input_type,
+                        corr_dir = corr_dir,
+                        mode_suffix = mode_suffix
+                    ))
+                }
                 read_one_bubble_table(
                     sample_name = sample_info$sample_name[i],
                     sample_base_dir = sample_info$sample_base_dir[i],
@@ -514,6 +645,14 @@ for (input_type in input_types) {
         }
 
         avg_df <- aggregate_across_samples(all_df)
+
+        if (sensitivity_mode) {
+            short <- avg_df %>% filter(n_sample != nrow(sample_info))
+            if (nrow(short) > 0 || !setequal(unique(avg_df$method), names(sensitivity_sources[[activation]]))) {
+                stop("[Sensitivity] ", input_type, ": not every method / metric / transformation has all ",
+                     nrow(sample_info), " samples, or a method is missing.")
+            }
+        }
 
         raw_out_csv <- file.path(
             OUT_DIR,

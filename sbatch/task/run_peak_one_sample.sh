@@ -5,7 +5,7 @@
 #SBATCH --mem=64G
 #SBATCH --cpus-per-task=4
 #SBATCH --array=0-1
-#SBATCH --mail-user=yhu157@jh.edu
+#SBATCH --mail-user=yhu157@alumni.jh.edu
 #SBATCH --mail-type=END,FAIL
 
 cd /dcs10/hongkai/data/yhu1/One_Shifting

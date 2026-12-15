@@ -6,7 +6,7 @@
 #SBATCH --mem=1G
 #SBATCH --output=/dcs11/hongkai/data/yhu1/One_Shifting_Results/logs/find_typical_sample.out
 #SBATCH --error=/dcs11/hongkai/data/yhu1/One_Shifting_Results/logs/find_typical_sample.err
-#SBATCH --mail-user=yhu157@jh.edu
+#SBATCH --mail-user=yhu157@alumni.jh.edu
 #SBATCH --mail-type=END,FAIL
 # #SBATCH --dependency=afterok:33324229
 

@@ -2,10 +2,10 @@
 cd /dcs10/hongkai/data/yhu1/One_Shifting
 read_dir="/dcs11/hongkai/data/yhu1/One_Shifting_Results"
 
-export folder_name="HCA"
+export folder_name="spatial"
 
 # train, train_dropout, baseline, step2_only, train_MLP, train_Transformer_predict, train_peak, train_gelu, train_leaky_relu, train_transformer_relu_leaky_relu
-tasks="train_transformer_relu_leaky_relu"
+tasks="train"
 has_task () { [[ ",${tasks// /}," == *",$1,"* ]]; }
 
 dropout_keep_par_values=("")
@@ -36,6 +36,8 @@ if [[ "$tasks" == "train" || "$tasks" == "baseline" ]]; then
     elif [[ "$folder_name" == "ENCODE" ]]; then
         selected_rows="1,2,3,4,5,6,7,8,9,10,11"
     elif [[ "$folder_name" == "10x" ]]; then
+        selected_rows="1,2"
+    elif [[ "$folder_name" == "spatial" ]]; then
         selected_rows="1,2"
     fi
 else
@@ -72,6 +74,7 @@ for dropout_keep_par in "${dropout_keep_par_values[@]}"; do
             echo "Submitting training array for sample_name=${sample_name}"
 
             methods_par="VAE DCA_mse"
+            # methods_par="Transformer_denoise"
 
             train_job_id=$(sbatch \
                 --job-name="${folder_name}_${dropout_keep_par}_${sample_name}" \
@@ -90,26 +93,26 @@ for dropout_keep_par in "${dropout_keep_par_values[@]}"; do
             echo "Submitted training array job: ${train_job_id}"
         fi
 
-        if has_task train || has_task train_dropout; then
-            echo "Submitting training array for sample_name=${sample_name}"
+        # if has_task train || has_task train_dropout; then
+        #     echo "Submitting training array for sample_name=${sample_name}"
 
-            methods_par="Transformer_denoise"
+        #     methods_par="Transformer_denoise"
 
-            train_job_id=$(sbatch \
-                --job-name="${folder_name}_${dropout_keep_par}_${sample_name}" \
-                --exclude=compute-170 \
-                --partition=shared \
-                --time=7-00:00:00 \
-                --mem=128G \
-                --cpus-per-task=1 \
-                --array=0-1 \
-                --export=ALL,folder_name="${folder_name}",sample_name="${sample_name}",dropout_keep_par="${dropout_keep_par}",methods_par="${methods_par}" \
-                --output="${log_dir}/submit_${folder_name}_cpu_${dropout_keep_par}_${sample_name}_%a.out" \
-                --error="${log_dir}/submit_${folder_name}_cpu_${dropout_keep_par}_${sample_name}_%a.err" \
-                "$train_worker_script" | awk '{print $4}')
+        #     train_job_id=$(sbatch \
+        #         --job-name="${folder_name}_${dropout_keep_par}_${sample_name}" \
+        #         --exclude=compute-170 \
+        #         --partition=shared \
+        #         --time=7-00:00:00 \
+        #         --mem=128G \
+        #         --cpus-per-task=1 \
+        #         --array=0-1 \
+        #         --export=ALL,folder_name="${folder_name}",sample_name="${sample_name}",dropout_keep_par="${dropout_keep_par}",methods_par="${methods_par}" \
+        #         --output="${log_dir}/submit_${folder_name}_cpu_${dropout_keep_par}_${sample_name}_%a.out" \
+        #         --error="${log_dir}/submit_${folder_name}_cpu_${dropout_keep_par}_${sample_name}_%a.err" \
+        #         "$train_worker_script" | awk '{print $4}')
 
-            echo "Submitted training array job: ${train_job_id}"
-        fi
+        #     echo "Submitted training array job: ${train_job_id}"
+        # fi
 
         # scVI, DCA
         if has_task baseline; then
@@ -325,7 +328,7 @@ for dropout_keep_par in "${dropout_keep_par_values[@]}"; do
                     --time=3-00:00:00 \
                     --mem=64G \
                     --cpus-per-task=2 \
-                    --array=0-3 \
+                    --array=0-1 \
                     --export=ALL,activation="${activation}",folder_name="${folder_name}",sample_name="${sample_name}",dropout_keep_par="${dropout_keep_par}",methods_par="${methods_par}" \
                     --output="${log_dir}/submit_${folder_name}_gpu_Transformer_denoise_${activation}_${dropout_keep_par}_${sample_name}_%a.out" \
                     --error="${log_dir}/submit_${folder_name}_gpu_Transformer_denoise_${activation}_${dropout_keep_par}_${sample_name}_%a.err" \

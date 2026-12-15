@@ -6,7 +6,7 @@
 #SBATCH --mem=128G
 #SBATCH --output=/dcs10/hongkai/data/yhu1/One_Shifting_Results/UMAP/AAA_logs/plot_UMAP_%j.out
 #SBATCH --error=/dcs10/hongkai/data/yhu1/One_Shifting_Results/UMAP/AAA_logs/plot_UMAP_%j.err
-#SBATCH --mail-user=yhu157@jh.edu
+#SBATCH --mail-user=yhu157@alumni.jh.edu
 #SBATCH --mail-type=END,FAIL
 
 cd /dcs10/hongkai/data/yhu1/One_Shifting || exit 1

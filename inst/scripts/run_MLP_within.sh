@@ -163,4 +163,19 @@ Rscript ../One_Shifting/R/run_MLP_summary_scatter_plot.R \
     --space "$PLOT_SPACE" \
     --out_dir "${OUTPUT_DIR}/figures"
 
+# Transformer only: a second figure from the same CSV with undefined gene correlations
+# counted as 0 (denominator = all target genes), in its own folder and file name.
+# The MLP keeps its single figure.
+if [ "$MODEL_NAME" = "Transformer" ]; then
+    Rscript ../One_Shifting/R/run_MLP_summary_scatter_plot.R \
+        --csv "$COMPARE" \
+        --sample "$sample_name" \
+        --task "$PLOT_TASK" \
+        --model "$MODEL_NAME" \
+        --modality "$MOD_LABEL" \
+        --space "$PLOT_SPACE" \
+        --mean_type undefined_as_zero \
+        --out_dir "${OUTPUT_DIR}/figures_undefined_as_zero"
+fi
+
 echo "=== Done. Summary: ${COMPARE} ==="

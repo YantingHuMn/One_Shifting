@@ -6,7 +6,7 @@
 #SBATCH --array=0-1
 #SBATCH --output=/projects/foundation_model_for_single_cell_multiomics_data/yhu157/logs/submit_multi_%A_%a.out
 #SBATCH --error=/projects/foundation_model_for_single_cell_multiomics_data/yhu157/logs/submit_multi_%A_%a.err
-#SBATCH --mail-user=yhu157@jh.edu
+#SBATCH --mail-user=yhu157@alumni.jh.edu
 #SBATCH --mail-type=END,FAIL
 # #SBATCH --dependency=afterok:31582287
 

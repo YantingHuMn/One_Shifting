@@ -7,7 +7,7 @@
 #SBATCH --cpus-per-task=2
 #SBATCH --output=/dcs10/hongkai/data/yhu1/One_Shifting_Results/logs/submit_scVI_DCA_Saver_%a.out
 #SBATCH --error=/dcs10/hongkai/data/yhu1/One_Shifting_Results/logs/submit_scVI_DCA_Saver_%a.err
-#SBATCH --mail-user=yhu157@jh.edu
+#SBATCH --mail-user=yhu157@alumni.jh.edu
 #SBATCH --mail-type=END,FAIL
 #SBATCH --array=0-1
 

@@ -1,3 +1,4 @@
+source("../One_Shifting/R/trans_labels.R")
 plot_summary_bubble_table <- function(csv_path, filter_method = NULL) {
     # Load Libraries
     suppressPackageStartupMessages({
@@ -91,6 +92,7 @@ plot_summary_bubble_table <- function(csv_path, filter_method = NULL) {
 
     # --- Plot 1: mean_performance ---
     p1_main <- ggplot(df_perf, aes(x = x_id, y = trans)) +
+        scale_y_discrete(labels = trans_labels) +
         geom_point(aes(size = rank_perf, color = mean_performance), alpha = 0.9) +
         scale_size_continuous(
             name = "Rank\n(smaller = better)",
@@ -131,6 +133,7 @@ plot_summary_bubble_table <- function(csv_path, filter_method = NULL) {
 
     # --- Plot 2: mean_residual ---
     p2_main <- ggplot(df_resid, aes(x = x_id, y = trans)) +
+        scale_y_discrete(labels = trans_labels) +
         geom_point(aes(size = rank_residual, color = mean_residual), alpha = 0.9) +
         scale_size_continuous(
             name = "Rank\n(smaller = better)",

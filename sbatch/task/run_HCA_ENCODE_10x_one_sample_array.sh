@@ -8,7 +8,7 @@
 #SBATCH --array=0-1
 #SBATCH --output=/dcs07/hongkai/data/yhu1/One_Shifting_Results/HCA/AAA_logs/submit_HCA_ENCODE_10x_pip_%A_%a.out
 #SBATCH --error=/dcs07/hongkai/data/yhu1/One_Shifting_Results/HCA/AAA_logs/submit_HCA_ENCODE_10x_pip_%A_%a.err
-#SBATCH --mail-user=yhu157@jh.edu
+#SBATCH --mail-user=yhu157@alumni.jh.edu
 #SBATCH --mail-type=END,FAIL
 
 cd /dcs10/hongkai/data/yhu1/One_Shifting

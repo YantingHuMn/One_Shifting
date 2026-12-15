@@ -5,7 +5,7 @@
 #SBATCH --mem=64G
 #SBATCH --cpus-per-task=4
 #SBATCH --array=0-1
-#SBATCH --mail-user=yhu157@jh.edu
+#SBATCH --mail-user=yhu157@alumni.jh.edu
 #SBATCH --mail-type=END,FAIL
 
 cd /dcs10/hongkai/data/yhu1/One_Shifting
@@ -46,3 +46,14 @@ else
     bash ../One_Shifting/inst/scripts/run_MLP_cross.sh \
         ../One_Shifting/inst/config/config_run_MLP_cross_multi.sh
 fi
+
+# Bubble plot: compare six transformations (best norm per transformation), MLP + Transformer,
+# both undefined excluded and undefined counted as 0
+if [[ "$mlp_kind" == "within" ]]; then
+    mlp_config="../One_Shifting/inst/config/config_run_MLP_within_multi.sh"
+else
+    mlp_config="../One_Shifting/inst/config/config_run_MLP_cross_multi.sh"
+fi
+bubble_read_dir=$( source "$mlp_config" >/dev/null 2>&1; echo "$READ_DIR" )
+
+bash ../One_Shifting/inst/scripts/run_MLP_bubble_plot.sh "$bubble_read_dir"

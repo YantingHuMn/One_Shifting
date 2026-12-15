@@ -1,12 +1,18 @@
 # Summary scatter for the MLP tasks: one figure per sample x task, read straight from the
 # compare_combinations_trans_norm.csv that Step3_predict_MLP{,_cross}.py maintains.
 #
-#   x = mean_pearson_defined   y = mean_spearman_defined
+#   --mean_type defined (default):
+#       x = mean_pearson_defined   y = mean_spearman_defined
+#       averaged over the genes whose correlation is defined (undefined genes EXCLUDED)
+#   --mean_type undefined_as_zero:
+#       x = mean_pearson_all_undefined_as_zero   y = mean_spearman_all_undefined_as_zero
+#       undefined correlations counted as 0, denominator = all target genes
 #   colour = input_trans       shape = input_norm       one point per trans x norm
 #
 # Both axes are the per-gene correlations already computed by the Python side (each target
-# gene correlated across test cells, then averaged over the genes whose correlation is
-# defined). Nothing is recomputed here and the input CSV is never modified.
+# gene correlated across test cells, then averaged; see mlp_common.summarize). Nothing is
+# recomputed here and the input CSV is never modified. The undefined_as_zero figure gets a
+# "_undefined_as_zero" file-name suffix so the two sets never overwrite each other.
 #
 # Evaluation scale per task:
 #   within : raw_counts (both undone), target_space (normalization + transformation retained)
@@ -29,20 +35,37 @@ NORM_SHAPES  <- setNames(all_shapes[seq_along(NORM_LEVELS)], NORM_LEVELS)
 
 ALLOWED_SPACE <- list(within = "raw_counts", cross = "original_scale", within_raw = "raw_counts")
 REQUIRED_COLS <- c("task", "space", "input_trans", "input_norm", "target_trans",
-                   "target_norm", "mean_pearson_defined", "mean_spearman_defined")
-X_COL <- "mean_pearson_defined"
-Y_COL <- "mean_spearman_defined"
+                   "target_norm")
+# per --mean_type: the two plotted columns, the axis-label qualifier, the caption, and the
+# file-name suffix ("" keeps the original file names of the default figure)
+MEAN_TYPES <- list(
+    defined = list(
+        x = "mean_pearson_defined", y = "mean_spearman_defined",
+        axis = "(undefined genes excluded)",
+        title = "undefined correlations excluded",
+        caption = paste("Mean over genes with a defined correlation only; genes with an undefined",
+                        "correlation (constant prediction or truth) are EXCLUDED from numerator and denominator."),
+        suffix = ""),
+    undefined_as_zero = list(
+        x = "mean_pearson_all_undefined_as_zero", y = "mean_spearman_all_undefined_as_zero",
+        axis = "(undefined genes = 0)",
+        title = "undefined correlations counted as 0",
+        caption = paste("Mean over ALL target genes; genes with an undefined correlation",
+                        "(constant prediction or truth) are counted as 0."),
+        suffix = "_undefined_as_zero")
+)
 
 parse_args <- function(argv) {
     keys <- c("csv", "sample", "task", "modality", "space", "out_dir")
-    out <- list(model = "MLP")   # optional --model; MLP when absent
+    optional <- c("model", "mean_type")
+    out <- list(model = "MLP", mean_type = "defined")   # optional; defaults when absent
     i <- 1
     while (i <= length(argv)) {
         a <- argv[i]
         if (!grepl("^--", a)) stop("Unexpected argument '", a, "'; expected --name value pairs")
         k <- sub("^--", "", a)
-        if (!(k %in% c(keys, "model"))) stop("Unknown argument --", k, "; supported: ",
-                                 paste0("--", c(keys, "model"), collapse = ", "))
+        if (!(k %in% c(keys, optional))) stop("Unknown argument --", k, "; supported: ",
+                                 paste0("--", c(keys, optional), collapse = ", "))
         if (i == length(argv)) stop("Argument --", k, " has no value")
         out[[k]] <- argv[i + 1]
         i <- i + 2
@@ -63,7 +86,14 @@ check_label <- function(value, name) {
 
 pretty_modality <- function(m) gsub("ATAC", "ATAC gene activity", gsub("_to_", " to ", m))
 
-run_mlp_summary_scatter_plot <- function(csv, sample, task, modality, space, out_dir, model = "MLP") {
+run_mlp_summary_scatter_plot <- function(csv, sample, task, modality, space, out_dir, model = "MLP",
+                                         mean_type = "defined") {
+    if (!(mean_type %in% names(MEAN_TYPES)))
+        stop("--mean_type must be one of ", paste(names(MEAN_TYPES), collapse = ", "),
+             ", got '", mean_type, "'")
+    mt <- MEAN_TYPES[[mean_type]]
+    X_COL <- mt$x
+    Y_COL <- mt$y
     if (!(task %in% names(ALLOWED_SPACE)))
         stop("--task must be 'within', 'cross' or 'within_raw', got '", task, "'")
     spaces <- strsplit(space, ",", fixed = TRUE)[[1]]
@@ -80,6 +110,20 @@ run_mlp_summary_scatter_plot <- function(csv, sample, task, modality, space, out
     cat(sprintf("Read %d row(s) from %s\n", nrow(df), csv))
     absent <- setdiff(REQUIRED_COLS, colnames(df))
     if (length(absent)) stop("CSV is missing required column(s): ", paste(absent, collapse = ", "))
+    absent <- setdiff(c(X_COL, Y_COL), colnames(df))
+    if (length(absent)) {
+        msg <- paste0("CSV is missing column(s) needed for --mean_type ", mean_type, ": ",
+                      paste(absent, collapse = ", "), "\n  CSV: ", csv)
+        if (mean_type == "undefined_as_zero")
+            msg <- paste0(msg, "\n  This CSV predates the undefined-as-zero summary. To fill it in ",
+                "without retraining: for every <input_trans>/norm_<input_norm>/predictions/ ",
+                "next to the CSV, take per_gene_metrics.csv (read-only), and per 'space' compute ",
+                "mean(pearson with NaN -> 0) and mean(spearman with NaN -> 0) over ALL rows; or ",
+                "re-run Step3_predict_Transformer_predict.py (Step3_predict_MLP*.py for the MLP) ",
+                "on the saved model with --compare_path pointing to a NEW CSV ",
+                "(mlp_common.summarize writes both columns).")
+        stop(msg)
+    }
 
     other_tasks <- setdiff(unique(df$task), task)
     if (length(other_tasks))
@@ -145,6 +189,10 @@ run_mlp_summary_scatter_plot <- function(csv, sample, task, modality, space, out
     n_target <- sum(nzchar(trimws(target_genes)))
     n_test <- unique(d$n_test_cells)
     if (length(n_test) != 1) stop("Inconsistent n_test_cells across selected combinations")
+    n_undef <- suppressWarnings(as.integer(d$n_undefined))
+    undef_note <- if (length(n_undef) && all(is.finite(n_undef)))
+        sprintf(" Undefined genes per combination: %d-%d of %d.", min(n_undef), max(n_undef), n_target)
+    else ""
 
     task_word <- if (task == "within") "Within-modality" else if (task == "within_raw") "Within-modality (raw-count target)" else "Cross-modality"
     p <- ggplot(d, aes(x = x, y = y, color = input_trans, shape = input_norm)) +
@@ -155,14 +203,15 @@ run_mlp_summary_scatter_plot <- function(csv, sample, task, modality, space, out
         scale_x_continuous(expand = expansion(mult = 0.08)) +
         scale_y_continuous(expand = expansion(mult = 0.08)) +
         labs(
-            x = "Mean gene-wise Pearson correlation",
-            y = "Mean gene-wise Spearman correlation",
-            title = sprintf("%s: %s %s, %s", sample, task_word, model, pretty_modality(modality)),
+            x = paste("Mean gene-wise Pearson correlation", mt$axis),
+            y = paste("Mean gene-wise Spearman correlation", mt$axis),
+            title = sprintf("%s: %s %s, %s\n(%s)", sample, task_word, model,
+                            pretty_modality(modality), mt$title),
             subtitle = sprintf(
                 "Input: %d genes | Target: %d genes | Test: %s cells\nEvaluation scales: %s",
                 n_input, n_target, n_test, paste(spaces, collapse = " | ")
             ),
-            caption = "Mean correlations over genes with defined correlations."
+            caption = paste(strwrap(paste0(mt$caption, undef_note), width = 120), collapse = "\n")
         ) +
         theme_bw() +
         theme(
@@ -178,7 +227,8 @@ run_mlp_summary_scatter_plot <- function(csv, sample, task, modality, space, out
         p <- p + facet_wrap(~evaluation_space, nrow = 1, scales = "fixed")
 
     dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
-    stem <- paste(sample, task, modality, paste(spaces, collapse = "_and_"), "pearson_vs_spearman", sep = "_")
+    stem <- paste0(paste(sample, task, modality, paste(spaces, collapse = "_and_"),
+                         "pearson_vs_spearman", sep = "_"), mt$suffix)
     png_path <- file.path(out_dir, paste0(stem, ".png"))
     pdf_path <- file.path(out_dir, paste0(stem, ".pdf"))
     ggsave(png_path, p, width = if (length(spaces) > 1) 14 else 8.5, height = 6, dpi = 300)
@@ -189,4 +239,5 @@ run_mlp_summary_scatter_plot <- function(csv, sample, task, modality, space, out
 }
 
 a <- parse_args(commandArgs(trailingOnly = TRUE))
-run_mlp_summary_scatter_plot(a$csv, a$sample, a$task, a$modality, a$space, a$out_dir, a$model)
+run_mlp_summary_scatter_plot(a$csv, a$sample, a$task, a$modality, a$space, a$out_dir, a$model,
+                             a$mean_type)

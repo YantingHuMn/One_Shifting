@@ -14,37 +14,37 @@ sample_name <- args[6]
 df <- read_csv(data_path, show_col_types = FALSE) %>%
     transmute(
         gene = Value,
-        x = as.numeric(VAE),
-        y = as.numeric(ORIG)
+        x = as.numeric(ORIG),
+        y = as.numeric(VAE)
     ) %>%
     filter(is.finite(x), is.finite(y)) %>%
     mutate(
-        residual = y - x,
+        residual = x - y,
         position = case_when(
-            residual > 0 ~ "above",
-            residual < 0 ~ "below",
+            residual < 0 ~ "above",
+            residual > 0 ~ "below",
             TRUE ~ "on"
         )
     )
 
-x_mean <- mean(df$x)
-residual_mean <- mean(df$residual)
-weighted_residual_mean <- mean(df$x * df$residual)
+x_mean <- mean(df$y)
+input_mean <- mean(df$x)
+delta_mean <- mean(df$y - df$x)
 
 n_above <- sum(df$position == "above")
 n_below <- sum(df$position == "below")
 n_on <- sum(df$position == "on")
+above_percentage <- 100 * n_above / nrow(df)
 below_percentage <- 100 * n_below / nrow(df)
 
 subtitle_text <- paste0(
     "Preprocessing: library-size normalization to ", norm, " followed by ", trans, "\n",
     "Evaluation: inverse-transformed normalized counts\n",
-    "Mean x: ", sprintf("%.4f", x_mean),
-    "  |  Mean residual: ", sprintf("%.4f", residual_mean),
-    "  |  Mean weighted residual: ",
-    sprintf("%.4f", weighted_residual_mean), "\n",
-    "Above the 45\u00B0 line: ", format(n_above, big.mark = ","),
-    "  |  Below the 45\u00B0 line: ", format(n_below, big.mark = ","), "(", sprintf("%.2f%%", below_percentage), ")",
+    "Mean r_recon: ", sprintf("%.4f", x_mean),
+    "  |  Mean r_input: ", sprintf("%.4f", input_mean),
+    "  |  Mean \u0394r: ", sprintf("%.4f", delta_mean), "\n",
+    "Above the 45\u00B0 line: ", format(n_above, big.mark = ","), " (", sprintf("%.2f%%", above_percentage), ")",
+    "  |  Below the 45\u00B0 line: ", format(n_below, big.mark = ","), " (", sprintf("%.2f%%", below_percentage), ")",
     "  |  On line: ", format(n_on, big.mark = ",")
 )
 
@@ -77,8 +77,8 @@ p <- ggplot(df, aes(x = x, y = y)) +
     labs(
         title = paste0("Gene-wise ", method, " Correlations for ", sample_name),
         subtitle = subtitle_text,
-        x = expression(r[recon]),
-        y = expression(r[input])
+        x = expression(r[input]),
+        y = expression(r[recon])
     ) +
     theme_classic(base_size = 12) +
     theme(

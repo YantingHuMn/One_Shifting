@@ -8,7 +8,7 @@
 #SBATCH --array=0-1
 #SBATCH --output=/dcs11/hongkai/data/yhu1/One_Shifting_Results/logs/submit_ShiftFormer_%A_%a.out
 #SBATCH --error=/dcs11/hongkai/data/yhu1/One_Shifting_Results/logs/submit_ShiftFormer_%A_%a.err
-#SBATCH --mail-user=yhu157@jh.edu
+#SBATCH --mail-user=yhu157@alumni.jh.edu
 #SBATCH --mail-type=END,FAIL
 
 # Array task 0 = INPUT_RNA, 1 = INPUT_ATAC (each task only reads its own modality)

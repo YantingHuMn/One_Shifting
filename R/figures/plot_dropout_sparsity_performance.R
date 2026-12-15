@@ -35,11 +35,16 @@ suppressPackageStartupMessages({
     library(ggplot2)
     library(arrow)
 })
+script_arg <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
+r_dir <- if (length(script_arg)) {
+    normalizePath(file.path(dirname(sub("^--file=", "", script_arg[1])), ".."))
+} else "../One_Shifting/R"
+source(file.path(r_dir, "trans_labels.R"))
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 4) {
     stop("Usage: Rscript plot_dropout_sparsity_performance.R <base_dir> <sample_tsv> ",
-         "<method> <out_dir> [metrics] [summary_name] [performance_type]")
+         "<method> <out_dir> [metrics] [summary_name] [task]")
 }
 base_dir <- args[1]
 sample_tsv <- args[2]
@@ -53,11 +58,21 @@ metrics <- if (length(args) >= 5 && nzchar(args[5])) {
 summary_name <- if (length(args) >= 6 && nzchar(args[6])) args[6] else
     "bubble_plot_summary_col_gene_v1_raw__v2_raw__recon_revtrans_revnorm.csv"
 
-performance_type <- if (length(args) >= 7 && nzchar(args[7])) tolower(args[7]) else "absolute"
-if (!performance_type %in% c("absolute", "relative")) {
-    stop("performance_type must be absolute or relative, got: ", performance_type)
-}
-performance_column <- if (performance_type == "absolute") "mean_performance" else "mean_residual"
+# task (7th argument): which figures to draw, comma separated or c(A, B); default
+#   dropout_keep_performance. Performance types follow from the task:
+#   dropout_keep_performance, dropout_sparsity_performance -> both absolute (mean
+#     reconstruction-reference correlation) and relative (reconstruction - input)
+#   dropout_keep_compensation, dropout_keep_shift_advantage -> compensation: input vs
+#     reconstruction per sample, and the one-shifting advantage (see the compensation block)
+TASKS <- c("dropout_keep_performance", "dropout_keep_compensation",
+           "dropout_keep_shift_advantage", "dropout_sparsity_performance")
+tasks <- if (length(args) >= 7 && nzchar(args[7])) {
+    trimws(strsplit(gsub("^c\\(|\\)$|[\"' ]", "", args[7]), ",")[[1]])
+} else "dropout_keep_performance"
+if (!all(tasks %in% TASKS)) stop("task must be one or more of: ", paste(TASKS, collapse = ", "))
+performance_types <- c(
+    if (any(tasks %in% c("dropout_keep_performance", "dropout_sparsity_performance"))) c("absolute", "relative"),
+    if (any(tasks %in% c("dropout_keep_compensation", "dropout_keep_shift_advantage"))) "compensation")
 
 metrics <- tolower(metrics)
 if (!all(metrics %in% c("pearson", "spearman"))) {
@@ -74,6 +89,10 @@ TRANS_COLOURS <- c(
     "log2"          = "#009E73",
     "log2(count+2)" = "#D55E00"
 )
+# One-shifting vs zero-preserving groups, used only by performance_type = compensation.
+ONE_SHIFT_TRANS <- c("count+1", "sqrt+1", "log2(count+2)")
+ZERO_PRES_TRANS <- c("no_trans", "sqrt", "log2")
+GROUP_COLOURS <- c("One-shifting" = "#D55E00", "Zero-preserving" = "#0072B2")
 # k = 1 maps to the sample root: no dropout_1 directory is looked for.
 KEEPS <- c(0.3, 0.5, 0.7, 0.9, 1)
 KEEP_SUBDIR <- c("0.3" = "dropout_0p3", "0.5" = "dropout_0p5",
@@ -326,60 +345,252 @@ if (length(summary_rows) == 0) {
 }
 
 # plot
+sample_levels <- unique(paste(st$folder_name, st$sample_name, sep = " / "))
+for (performance_type in performance_types) {
+performance_column <- if (performance_type == "absolute") "mean_performance" else "mean_residual"
 plot_long <- long
 if (performance_type == "relative") plot_long$mean_residual <- -plot_long$mean_residual
 for (m in metrics) {
+    if (performance_type == "compensation") {
+        # mean_residual = r_input - r_recon (Delta r), so r_input = r_recon + Delta r and
+        # improvement = -Delta r. Each group value is the equally weighted mean of its three
+        # transformations; a (sample, k) is used only if all three of a group are present.
+        g <- long %>% filter(metric == m, is.finite(mean_performance), is.finite(mean_residual)) %>%
+            mutate(group = ifelse(trans %in% ONE_SHIFT_TRANS, "One-shifting", "Zero-preserving"),
+                   r_recon = mean_performance,
+                   r_input = mean_performance + mean_residual,
+                   improvement = -mean_residual) %>%
+            group_by(folder_name, sample_name, keep_fraction, sparsity, group) %>%
+            summarise(n_trans = n_distinct(trans), r_input = mean(r_input),
+                      r_recon = mean(r_recon), improvement = mean(improvement), .groups = "drop") %>%
+            filter(n_trans == 3) %>% select(-n_trans) %>%
+            mutate(sample_id = factor(paste(folder_name, sample_name, sep = " / "), levels = sample_levels))
+        if (nrow(g) == 0) {
+            cat(sprintf("\n[skip] %s: no complete transformation groups for compensation\n", m))
+            next
+        }
+        method_display <- switch(method, VAE = "VAE", DCA_mse = "DCA-MSE",
+                                 Transformer_denoise = "Transformer", method)
+        metric_display <- switch(m, pearson = "Pearson", spearman = "Spearman", m)
+
+        # Figure C1: input and reconstruction correlation with the paired reference.
+        # The summary file compares raw input (v1_raw) with the raw reference, so r_input does
+        # not depend on the transformation and is the same for both groups; it is drawn once.
+        dC <- bind_rows(
+            g %>% group_by(sample_id, keep_fraction) %>%
+                summarise(value = mean(r_input), .groups = "drop") %>%
+                mutate(group = "Input (before reconstruction)"),
+            g %>% transmute(sample_id, keep_fraction, value = r_recon,
+                            group = paste0(group, " reconstruction"))) %>%
+            mutate(k_label = factor(as.character(keep_fraction), levels = as.character(KEEPS)),
+                   group = factor(group, levels = c("One-shifting reconstruction",
+                                                    "Zero-preserving reconstruction",
+                                                    "Input (before reconstruction)")))
+        pC <- ggplot(dC, aes(x = k_label, y = value, colour = group, linetype = group,
+                             shape = group, group = group)) +
+            geom_line(linewidth = 0.8, na.rm = TRUE) +
+            geom_point(size = 2.4, na.rm = TRUE) +
+            facet_wrap(~sample_id, ncol = 2, scales = "free_y",
+                       labeller = labeller(sample_id = function(x) sub(" / ", "\n", x))) +
+            scale_colour_manual(values = c("One-shifting reconstruction" = unname(GROUP_COLOURS["One-shifting"]),
+                                           "Zero-preserving reconstruction" = unname(GROUP_COLOURS["Zero-preserving"]),
+                                           "Input (before reconstruction)" = "grey45"), name = NULL) +
+            scale_linetype_manual(values = c("One-shifting reconstruction" = "solid",
+                                             "Zero-preserving reconstruction" = "solid",
+                                             "Input (before reconstruction)" = "dashed"), name = NULL) +
+            scale_shape_manual(values = c("One-shifting reconstruction" = 16,
+                                          "Zero-preserving reconstruction" = 16,
+                                          "Input (before reconstruction)" = 1), name = NULL) +
+            scale_x_discrete(drop = FALSE) +
+            labs(title = "Reconstruction compensates for signal lost to sparsity",
+                 subtitle = sprintf("%s \u00b7 ATAC gene activity input \u00b7 %s", method_display, metric_display),
+                 x = "Keep fraction k (smaller = sparser)",
+                 y = sprintf("Mean gene-wise %s correlation with paired reference", metric_display)) +
+            theme_bw(base_size = 11) +
+            theme(plot.title = element_text(face = "bold"),
+                  strip.text = element_text(size = 8.5),
+                  plot.subtitle = element_text(size = 9, colour = "grey25"),
+                  panel.grid.minor = element_blank(), legend.position = "right")
+        stemC <- sprintf("dropout_keep_compensation_%s_%s", method, m)
+        if ("dropout_keep_compensation" %in% tasks) {
+        ggsave(file.path(out_dir, paste0(stemC, ".png")), pC, width = 10,
+               height = max(5, 3.2 * ceiling(n_distinct(dC$sample_id) / 2) + 1.5),
+               dpi = 300, limitsize = FALSE)
+        writeLines(paste0(
+            "Each panel shows one sample. All correlations are computed in the original count space. Dashed grey line: ",
+            "correlation between the raw input counts and the raw paired reference, which does not depend on the ",
+            "transformation; solid lines: correlation between the reconstruction, mapped back by inverting the ",
+            "transformation and the library-size normalization, and the raw paired reference. Each reconstruction value is the equally ",
+            "weighted mean of the three one-shifting (count+1, sqrt+1, log2(count+2)) or three zero-preserving ",
+            "(no_trans, sqrt, log2) transformations. The vertical gap between solid and dashed lines is the improvement. ",
+            "The paired reference is not resampled. Y axes are free per sample."),
+            file.path(out_dir, paste0(stemC, "_caption.txt")))
+        cat("\n[SAVE] ", file.path(out_dir, paste0(stemC, ".png")), "\n", sep = "")
+        }
+
+        # Figure C2: one-shifting advantage in improvement, per sample and averaged.
+        adv <- g %>% select(folder_name, sample_name, sample_id, keep_fraction, sparsity, group, improvement) %>%
+            tidyr::pivot_wider(names_from = group, values_from = improvement) %>%
+            filter(is.finite(`One-shifting`), is.finite(`Zero-preserving`)) %>%
+            mutate(advantage = `One-shifting` - `Zero-preserving`,
+                   k_label = factor(as.character(keep_fraction), levels = as.character(KEEPS)))
+        adv_mean <- adv %>% group_by(keep_fraction, k_label) %>%
+            summarise(advantage = mean(advantage), n_samples = n(), .groups = "drop")
+        pD <- ggplot(adv, aes(x = k_label, y = advantage)) +
+            geom_hline(yintercept = 0, colour = "grey60", linewidth = 0.4) +
+            geom_line(aes(colour = sample_id, group = sample_id), linewidth = 0.6, alpha = 0.8) +
+            geom_point(aes(colour = sample_id), size = 2, alpha = 0.8) +
+            geom_line(data = adv_mean, aes(group = 1), colour = "black", linewidth = 1.2) +
+            geom_point(data = adv_mean, colour = "black", size = 3) +
+            scale_colour_brewer(palette = "Set2", name = "Sample") +
+            scale_x_discrete(drop = FALSE) +
+            labs(title = "One-shifting advantage grows with sparsity",
+                 subtitle = sprintf("%s \u00b7 ATAC gene activity input \u00b7 %s \u00b7 black = mean across samples",
+                                    method_display, metric_display),
+                 x = "Keep fraction k (smaller = sparser)",
+                 y = "Improvement: one-shifting \u2212 zero-preserving") +
+            theme_bw(base_size = 11) +
+            theme(plot.title = element_text(face = "bold"),
+                  plot.subtitle = element_text(size = 9, colour = "grey25"),
+                  panel.grid.minor = element_blank(), legend.position = "right",
+                  legend.text = element_text(size = 8))
+        stemD <- sprintf("dropout_keep_shift_advantage_%s_%s", method, m)
+        if ("dropout_keep_shift_advantage" %in% tasks) {
+        ggsave(file.path(out_dir, paste0(stemD, ".png")), pD, width = 8.5, height = 5,
+               dpi = 300, limitsize = FALSE)
+        writeLines(paste0(
+            "Improvement is reconstruction correlation minus input correlation, averaged over the three one-shifting ",
+            "or the three zero-preserving transformations. The y axis is their difference; positive values favour ",
+            "one-shifting. Colored lines: individual samples; black line: equally weighted mean across samples."),
+            file.path(out_dir, paste0(stemD, "_caption.txt")))
+        cat("[SAVE] ", file.path(out_dir, paste0(stemD, ".png")), "\n", sep = "")
+        }
+
+        # Table: values, the change relative to k = 1, and the within-sample trend.
+        tab <- g %>% select(folder_name, sample_name, keep_fraction, sparsity, group, r_input, r_recon, improvement) %>%
+            group_by(folder_name, sample_name, group) %>%
+            mutate(r_input_change_vs_k1 = r_input / r_input[keep_fraction == 1][1] - 1,
+                   r_recon_change_vs_k1 = r_recon / r_recon[keep_fraction == 1][1] - 1) %>%
+            ungroup() %>%
+            left_join(adv %>% select(folder_name, sample_name, keep_fraction, advantage),
+                      by = c("folder_name", "sample_name", "keep_fraction")) %>%
+            arrange(sample_name, group, keep_fraction)
+        write.csv(tab, file.path(out_dir, sprintf("dropout_compensation_%s_%s_table.csv", method, m)), row.names = FALSE)
+        trend_tab <- adv %>% group_by(folder_name, sample_name) %>%
+            summarise(n_k = n(),
+                      spearman_rho_sparsity_vs_advantage = if (n() >= 3) suppressWarnings(cor(sparsity, advantage, method = "spearman")) else NA_real_,
+                      advantage_k1 = advantage[keep_fraction == 1][1],
+                      advantage_k0.3 = advantage[keep_fraction == 0.3][1], .groups = "drop")
+        mean_tab <- g %>% group_by(keep_fraction, group) %>%
+            summarise(n_samples = n(), sparsity = mean(sparsity), r_input = mean(r_input),
+                      r_recon = mean(r_recon), improvement = mean(improvement), .groups = "drop") %>%
+            left_join(adv_mean %>% select(keep_fraction, advantage), by = "keep_fraction")
+        write.csv(trend_tab, file.path(out_dir, sprintf("dropout_compensation_%s_%s_trend_by_sample.csv", method, m)), row.names = FALSE)
+        write.csv(mean_tab, file.path(out_dir, sprintf("dropout_compensation_%s_%s_mean_across_samples.csv", method, m)), row.names = FALSE)
+        cat("[SAVE] compensation tables for ", m, "\n", sep = "")
+        next
+    }
     # Figure A: k-aligned, one panel per sample. Needs a finite performance only; a
     # missing sparsity does not remove a point here.
-    dA <- plot_long %>% filter(metric == m, is.finite(.data[[performance_column]])) %>%
-        mutate(trans = factor(trans, levels = TRANS_LEVELS),
-               sample_id = factor(paste(folder_name, sample_name, sep = " / "),
-                                  levels = unique(paste(st$folder_name, st$sample_name, sep = " / "))),
-               k_label = factor(as.character(keep_fraction), levels = as.character(KEEPS)))
+    if ("dropout_keep_performance" %in% tasks) {
+    dA <- plot_long %>% filter(metric == m, is.finite(.data[[performance_column]]))
     cntA <- data.frame(keep_fraction = KEEPS, n_samples = vapply(KEEPS,
-        function(k) n_distinct(dA$sample_id[dA$keep_fraction == k]), integer(1)))
+        function(k) n_distinct(dA$sample_name[dA$keep_fraction == k]), integer(1)))
+    lvA_trans <- TRANS_LEVELS
+    lvA_sample <- sample_levels
+    if (performance_type == "absolute") {
+        # Input line: r_input = r_recon + Delta r (raw input vs reference; same for all six
+        # transformations, so averaged once per sample x k). Last panel: equally weighted
+        # mean across the samples available at each k, for all seven lines.
+        dA <- bind_rows(dA, dA %>% filter(is.finite(mean_residual)) %>%
+            group_by(folder_name, sample_name, keep_fraction) %>%
+            summarise(mean_performance = mean(mean_performance + mean_residual), .groups = "drop") %>%
+            mutate(trans = "Input"))
+        lvA_trans <- c(TRANS_LEVELS, "Input")
+    }
+    # Last panel (absolute and relative): equally weighted mean across samples at each k.
+    dA <- bind_rows(dA, dA %>% group_by(keep_fraction, trans) %>%
+        summarise(!!performance_column := mean(.data[[performance_column]]), .groups = "drop") %>%
+        mutate(folder_name = "Average", sample_name = "across samples"))
+    lvA_sample <- c(sample_levels, "Average / across samples")
+    dA <- dA %>%
+        mutate(trans = factor(trans, levels = lvA_trans),
+               sample_id = factor(paste(folder_name, sample_name, sep = " / "), levels = lvA_sample),
+               k_label = factor(as.character(keep_fraction), levels = as.character(KEEPS)))
     sub_txt_A <- paste0("Samples used: ",
                         paste(sprintf("k=%s (n=%d)", cntA$keep_fraction, cntA$n_samples),
                               collapse = "; "))
     if (nrow(dA) == 0) {
         cat(sprintf("\n[skip] %s: nothing to plot for the keep-fraction figure. %s\n", m, sub_txt_A))
     } else {
+        # Same encoding as the other paper figures: one colour per base function,
+        # filled shape + solid line = one-shifting, hollow shape + dashed line = zero-preserving.
+        A_COL <- c("no_trans" = "#E8945A", "count+1" = "#E8945A",
+                   "sqrt" = "#7D97CC", "sqrt+1" = "#7D97CC",
+                   "log2" = "#C9718F", "log2(count+2)" = "#C9718F", "Input" = "grey25")
+        A_SHAPE <- c("no_trans" = 1, "count+1" = 16, "sqrt" = 0, "sqrt+1" = 15,
+                     "log2" = 2, "log2(count+2)" = 17, "Input" = 4)
+        A_LT <- c("no_trans" = "dashed", "count+1" = "solid", "sqrt" = "dashed", "sqrt+1" = "solid",
+                  "log2" = "dashed", "log2(count+2)" = "solid", "Input" = "dotted")
+        A_LAB <- function(b) {
+            b <- as.character(b)
+            parse(text = ifelse(b == "Input", '"Input (no reconstruction)"', as.character(trans_labels(b))))
+        }
+        A_STRIP <- function(x) ifelse(x == "Average / across samples", "Average across samples",
+                                      sub("^(.*) / (.*)$", "\\2 (\\1)",
+                                          gsub("_", " ", sub("_Multiome.*$", "", x))))
+        method_display_A <- switch(method, VAE = "VAE", DCA_mse = "DCA-MSE",
+                                   Transformer_denoise = "Transformer", method)
+        metric_display_A <- switch(m, pearson = "Pearson", spearman = "Spearman", m)
         pA <- ggplot(dA, aes(x = k_label, y = .data[[performance_column]],
-                             colour = trans, group = trans)) +
-            geom_line(aes(linetype = trans), linewidth = 0.7, alpha = 0.85, na.rm = TRUE) +
-            geom_point(size = 2.8, alpha = 0.85, na.rm = TRUE) +
-            facet_wrap(~sample_id, ncol = 2) +
-            scale_linetype_manual(values = c("dashed", "solid", "dashed", "solid", "dashed", "solid"),
-                                  breaks = TRANS_LEVELS, drop = FALSE, name = "transformation") +
-            scale_colour_manual(values = TRANS_COLOURS, breaks = TRANS_LEVELS,
-                                drop = FALSE, name = "transformation") +
+                             colour = trans, shape = trans, linetype = trans, group = trans)) +
+            geom_line(linewidth = 0.8, na.rm = TRUE) +
+            geom_point(size = 3, stroke = 1.1, na.rm = TRUE) +
+            facet_wrap(~sample_id, ncol = 3, scales = "free_y",
+                       labeller = labeller(sample_id = A_STRIP)) +
+            scale_colour_manual(values = A_COL, breaks = lvA_trans, labels = A_LAB, drop = FALSE,
+                                name = "Transformation") +
+            scale_shape_manual(values = A_SHAPE, breaks = lvA_trans, labels = A_LAB, drop = FALSE,
+                               name = "Transformation") +
+            scale_linetype_manual(values = A_LT, breaks = lvA_trans, labels = A_LAB, drop = FALSE,
+                                  name = "Transformation") +
             scale_x_discrete(drop = FALSE) +
             labs(
-                title = sprintf("%s  |  ATAC gene activity  |  %s", method, m),
-                subtitle = sub_txt_A,
-                x = "Keep fraction k",
-                y = if (performance_type == "absolute") "Mean gene-wise reconstruction correlation" else "Mean correlation improvement (reconstruction - input)",
-                caption = paste0(
-                    "Each panel shows one sample; each point is one sample x keep fraction x transformation result, not averaged across samples.\n",
-                    "Lines connect observed points in increasing k order within each sample and transformation; missing conditions are not imputed, and a line may span a missing k.\n",
-                    "Colors and line types identify transformations; the X axis shows the retained count fraction k.\n",
-                    "Subtitle n counts samples with at least one valid transformation result at each keep fraction.")
+                title = if (performance_type == "absolute") "Reconstruction performance across dropout levels"
+                        else "Reconstruction improvement across dropout levels",
+                subtitle = sprintf("%s | ATAC gene activity | %s | n = %d samples",
+                                   method_display_A, metric_display_A, max(cntA$n_samples)),
+                x = "Keep fraction k (smaller = sparser)",
+                y = if (performance_type == "absolute") expression("Mean " * r[recon])
+                    else expression("Mean (" * r[recon] - r[input] * ")")
             ) +
-            theme_bw(base_size = 11) +
+            theme_bw(base_size = 13) +
             theme(
-                plot.title = element_text(face = "bold"),
-                plot.subtitle = element_text(size = 9, colour = "grey25"),
-                plot.caption = element_text(size = 6.6, colour = "grey35", hjust = 0),
+                plot.title = element_text(face = "bold", size = 17),
+                plot.subtitle = element_text(size = 11.5, colour = "grey30"),
+                strip.background = element_rect(fill = "grey20", colour = "black"),
+                strip.text = element_text(colour = "white", face = "bold", size = 10.5),
                 panel.grid.minor = element_blank(),
+                legend.title = element_text(face = "bold"),
+                legend.key.width = unit(1.6, "lines"),
                 legend.position = "right"
             )
 
         stemA <- sprintf("dropout_keep_performance_%s_%s_%s", method, m, performance_type)
-        ggsave(file.path(out_dir, paste0(stemA, ".png")), pA, width = 13.5,
-               height = max(6, 4 * ceiling(n_distinct(dA$sample_id) / 2) + 2),
+        ggsave(file.path(out_dir, paste0(stemA, ".png")), pA, width = 14,
+               height = 1.5 + 3.6 * ceiling(n_distinct(dA$sample_id) / 3),
                dpi = 300, limitsize = FALSE)
+        writeLines(paste0(
+            "Each panel shows one sample; the last panel is the equally weighted mean across samples. ",
+            "Lines connect results across keep fractions k for each transformation. Filled shapes and solid lines: ",
+            "one-shifting transformations; hollow shapes and dashed lines: zero-preserving transformations. ",
+            if (performance_type == "absolute") "Grey dotted line: correlation between the raw input and the paired reference, before reconstruction. " else "",
+            "Y axes are free per panel."),
+            file.path(out_dir, paste0(stemA, "_caption.txt")))
         cat("\n[SAVE] ", file.path(out_dir, paste0(stemA, ".png")), "\n", sep = "")
     }
+    }
+    if (!"dropout_sparsity_performance" %in% tasks) next
 
     # Figure B: measured sparsity, transformation-level points and one mean curve per sample.
     d <- plot_long %>% filter(metric == m, is.finite(sparsity), is.finite(.data[[performance_column]])) %>%
@@ -450,6 +661,7 @@ for (m in metrics) {
            dpi = 300, limitsize = FALSE)
     writeLines(caption_text, file.path(out_dir, paste0(stem, "_caption.txt")))
     cat("\n[SAVE] ", file.path(out_dir, paste0(stem, ".png")), "\n", sep = "")
+}
 }
 
 # tables

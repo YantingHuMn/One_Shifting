@@ -1,3 +1,4 @@
+source("../One_Shifting/R/trans_labels.R")
 plot_ari_bubble_trans <- function(read_dir, methods = NULL) {
     suppressPackageStartupMessages({
         library(ggplot2)
@@ -114,6 +115,7 @@ plot_ari_bubble_trans <- function(read_dir, methods = NULL) {
             )
 
         p_main <- ggplot(plot_df, aes(x = prefix, y = trans)) +
+            scale_y_discrete(labels = trans_labels) +
             geom_point(aes(size = rank_ari, color = ARI), alpha = 0.9) +
             scale_size_continuous(
                 name = "Rank\n(smaller = better)",

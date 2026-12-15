@@ -16,6 +16,7 @@ norm="10000"
 trans="log2(count+2)"
 method="Transformer_denoise"
 
+# pearson
 Rscript ../One_Shifting/R/figures/sample_scatter.R \
     "${BASE_DIR}/${folder_name}/${sample_name}_INPUT_RNA/${method}/given_${sample_name}_ATAC_no_norm_no_trans/Figures_col_v1_raw__v2_raw__recon_revtrans_revnorm/d_pearson_v1_recon_reverse_trans_norm_col_scatter_v1_trans_${trans}_norm_${norm}_v2_trans_no_trans_norm_no_norm.csv" \
     "${BASE_DIR}/Paper_Figures/One_shifting_sample_eg/${sample_name}_INPUT_RNA_${method}_col_v1_reverse_pearson_trans_${trans}_norm_${norm}_v2_trans_no_trans_norm_no_norm.png" \
@@ -24,6 +25,7 @@ Rscript ../One_Shifting/R/figures/sample_scatter.R \
     "${trans}" \
     "${sample_name}"
 
+# spearman
 norm="1000000"
 Rscript ../One_Shifting/R/figures/sample_scatter.R \
     "${BASE_DIR}/${folder_name}/${sample_name}_INPUT_RNA/${method}/given_${sample_name}_ATAC_no_norm_no_trans/Figures_col_v1_raw__v2_raw__recon_revtrans_revnorm/g_spearman_v1_recon_reverse_trans_norm_col_scatter_v1_trans_${trans}_norm_${norm}_v2_trans_no_trans_norm_no_norm.csv" \
@@ -49,6 +51,50 @@ Rscript ../One_Shifting/R/figures/sample_trans_norm_combination.R \
     "Transformer"
 
 
+# Supplementary1 - ATAC Eg
+folder_name="HCA"
+sample_name="MA11_heart"
+norm="1000000"
+trans="log2(count+2)"
+method="Transformer_denoise"
+
+# pearson
+Rscript ../One_Shifting/R/figures/sample_scatter.R \
+    "${BASE_DIR}/${folder_name}/${sample_name}_INPUT_ATAC/${method}/given_${sample_name}_RNA_no_norm_no_trans/Figures_col_v1_raw__v2_raw__recon_revtrans_revnorm/d_pearson_v1_recon_reverse_trans_norm_col_scatter_v1_trans_${trans}_norm_${norm}_v2_trans_no_trans_norm_no_norm.csv" \
+    "${BASE_DIR}/Paper_Figures/One_shifting_sample_eg/${sample_name}_INPUT_ATAC_${method}_col_v1_reverse_pearson_trans_${trans}_norm_${norm}_v2_trans_no_trans_norm_no_norm.png" \
+    "Pearson" \
+    "${norm}" \
+    "${trans}" \
+    "${sample_name}"
+
+# spearman
+norm="1000000"
+Rscript ../One_Shifting/R/figures/sample_scatter.R \
+    "${BASE_DIR}/${folder_name}/${sample_name}_INPUT_ATAC/${method}/given_${sample_name}_RNA_no_norm_no_trans/Figures_col_v1_raw__v2_raw__recon_revtrans_revnorm/g_spearman_v1_recon_reverse_trans_norm_col_scatter_v1_trans_${trans}_norm_${norm}_v2_trans_no_trans_norm_no_norm.csv" \
+    "${BASE_DIR}/Paper_Figures/One_shifting_sample_eg/${sample_name}_INPUT_ATAC_${method}_col_v1_reverse_spearman_trans_${trans}_norm_${norm}_v2_trans_no_trans_norm_no_norm.png" \
+    "Spearman" \
+    "${norm}" \
+    "${trans}" \
+    "${sample_name}"
+
+
+# Plot the scatter combination summary
+Rscript ../One_Shifting/R/figures/sample_trans_norm_combination.R \
+    "${BASE_DIR}/${folder_name}/${sample_name}_INPUT_ATAC/${method}/given_${sample_name}_RNA_no_norm_no_trans/Figures_col_v1_raw__v2_raw__recon_revtrans_revnorm/plots_summary_pearson_col_gene_v1_recon_reverse_trans_norm.csv" \
+    "${BASE_DIR}/Paper_Figures/One_shifting_sample_eg/${sample_name}_INPUT_ATAC_${method}_pearson_summary.png" \
+    "Pearson" \
+    "${sample_name}" \
+    "Transformer"   
+
+Rscript ../One_Shifting/R/figures/sample_trans_norm_combination.R \
+    "${BASE_DIR}/${folder_name}/${sample_name}_INPUT_ATAC/${method}/given_${sample_name}_RNA_no_norm_no_trans/Figures_col_v1_raw__v2_raw__recon_revtrans_revnorm/plots_summary_spearman_col_gene_v1_recon_reverse_trans_norm.csv" \
+    "${BASE_DIR}/Paper_Figures/One_shifting_sample_eg/${sample_name}_INPUT_ATAC_${method}_spearman_summary.png" \
+    "Spearman" \
+    "${sample_name}" \
+    "Transformer"
+
+
+
 # Average bubble plot
 tsv="../One_Shifting/data/HCA_input_sample_pairs.tsv,../One_Shifting/data/ENCODE_input_sample_pairs.tsv,../One_Shifting/data/10x_input_sample_pairs.tsv"
 Rscript ../One_Shifting/R/figures/average_rna_atac_bubble_plot.R \
@@ -59,23 +105,20 @@ Rscript ../One_Shifting/R/figures/average_rna_atac_bubble_plot.R \
     "${BASE_DIR}/Paper_Figures/One_shifting_sample_eg"
 
 
+
+
 # Gelu Leaky_relu
-Rscript ../One_Shifting/R/figures/average_rna_atac_bubble_plot.R \
-    "$BASE_DIR" \
-    "$tsv" \
-    "4,15;1,5;1" \
-    "col" \
-    "${BASE_DIR}/Paper_Figures/gelu_leaky_relu" \
-    "gelu"
-
-Rscript ../One_Shifting/R/figures/average_rna_atac_bubble_plot.R \
-    "$BASE_DIR" \
-    "$tsv" \
-    "4,15;1,5;1" \
-    "col" \
-    "${BASE_DIR}/Paper_Figures/gelu_leaky_relu" \
-    "leaky_relu"
-
+BASE_DIR="/dcs11/hongkai/data/yhu1/One_Shifting_Results"
+tsv="../One_Shifting/data/HCA_input_sample_pairs.tsv,../One_Shifting/data/ENCODE_input_sample_pairs.tsv,../One_Shifting/data/10x_input_sample_pairs.tsv"
+for act in relu gelu leaky_relu; do
+    Rscript ../One_Shifting/R/figures/average_rna_atac_bubble_plot.R \
+        "$BASE_DIR" \
+        "$tsv" \
+        "4,15;1,5;1" \
+        "col" \
+        "${BASE_DIR}/Paper_Figures/gelu_leaky_relu" \
+        "$act"
+done
 
 
 # Figure -- baseline
@@ -94,6 +137,24 @@ for modality in RNA ATAC; do
             || break
     done
 done
+
+
+BASE_DIR="/dcs11/hongkai/data/yhu1/One_Shifting_Results"
+tsv="../One_Shifting/data/HCA_input_sample_pairs.tsv,../One_Shifting/data/ENCODE_input_sample_pairs.tsv,../One_Shifting/data/10x_input_sample_pairs.tsv"
+for modality in RNA ATAC; do
+    for method in ShiftFormer; do
+        Rscript ../One_Shifting/R/figures/run_paper_figure_baseline_vs_ShiftFormer.R \
+            "$BASE_DIR" \
+            "HCA,ENCODE,10x" \
+            "$method" \
+            "$modality" \
+            "${BASE_DIR}/Paper_Figures/baseline_compare/${modality}/${method}" \
+            "pearson,spearman" \
+            "$tsv" \
+            || break
+    done
+done
+
 
 # ## Plot with baseline (single sample)
 trans="log2(count+2)"
@@ -158,23 +219,26 @@ done
 
 # Dropout
 BASE_DIR="/dcs11/hongkai/data/yhu1/One_Shifting_Results"
-for method in VAE DCA_mse Transformer_denoise; do
-    for performance_type in absolute relative; do
-        Rscript ../One_Shifting/R/figures/plot_dropout_sparsity_performance.R \
-            "$BASE_DIR" \
-            "./data/dropout_samples.tsv" \
-            "$method" \
-            "${BASE_DIR}/Paper_Figures/dropout_sparsity/${method}" \
-            "pearson,spearman" \
-            "" \
-            "${performance_type}"
-    done
+# for method in VAE DCA_mse Transformer_denoise; do
+for method in Transformer_denoise; do
+# "dropout_keep_performance,dropout_keep_compensation,dropout_keep_shift_advantage,dropout_sparsity_performance"
+    Rscript ../One_Shifting/R/figures/plot_dropout_sparsity_performance.R \
+        "$BASE_DIR" \
+        "./data/dropout_samples.tsv" \
+        "$method" \
+        "${BASE_DIR}/Paper_Figures/dropout_sparsity/${method}" \
+        "pearson,spearman" \
+        "" \
+        "dropout_keep_performance"
 done
 
 
 # MLP
 Rscript ../One_Shifting/R/figures/combine_prediction_tasks.R \
     "/dcs11/hongkai/data/yhu1/One_Shifting_Results" \
-    "/dcs11/hongkai/data/yhu1/One_Shifting_Results/Paper_Figures/prediction"
+    "/dcs11/hongkai/data/yhu1/One_Shifting_Results/Paper_Figures/prediction_each_sample"
 
-    
+Rscript ../One_Shifting/R/figures/average_prediction_bubble_plot.R \
+    "/dcs11/hongkai/data/yhu1/One_Shifting_Results" \
+    "/dcs11/hongkai/data/yhu1/One_Shifting_Results/Paper_Figures/prediction/avg_bubble"
+   

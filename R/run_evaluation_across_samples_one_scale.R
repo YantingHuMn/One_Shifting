@@ -1,6 +1,7 @@
 library(dplyr)
 library(readr)
 library(ggplot2)
+source("../One_Shifting/R/trans_labels.R")
 library(stringr)
 library(cowplot)
 
@@ -327,7 +328,7 @@ plot_performance_bubble <- function(avg_df, title_text, out_png, subtitle_text =
             x = x_group,
             y = trans
         )
-    ) + geom_point(
+    ) + scale_y_discrete(labels = trans_labels) + geom_point(
             aes(
                 size = avg_rank_perf,
                 color = avg_mean_performance
@@ -423,7 +424,7 @@ plot_residual_bubble <- function(avg_df, title_text, out_png, subtitle_text = NU
             x = x_group,
             y = trans
         )
-    ) +
+    ) + scale_y_discrete(labels = trans_labels) +
         geom_point(
             aes(
                 size = avg_rank_residual,

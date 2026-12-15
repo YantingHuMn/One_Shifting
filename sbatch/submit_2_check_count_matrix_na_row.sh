@@ -7,7 +7,7 @@
 #SBATCH --mem=32G
 #SBATCH --output=/dcs11/hongkai/data/yhu1/One_Shifting_Results/logs/slurm_check_count_matrix_%A_%a.out
 #SBATCH --error=/dcs11/hongkai/data/yhu1/One_Shifting_Results/logs/slurm_check_count_matrix_%A_%a.err
-#SBATCH --mail-user=yhu157@jh.edu
+#SBATCH --mail-user=yhu157@alumni.jh.edu
 #SBATCH --mail-type=END,FAIL
 
 cd /dcs10/hongkai/data/yhu1/One_Shifting
