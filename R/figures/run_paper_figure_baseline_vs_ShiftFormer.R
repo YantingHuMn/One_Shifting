@@ -572,16 +572,16 @@ for (corr_method in corr_methods) {
         cat(sprintf("[SAVE] %s  (%d rows x 3)\n[SAVE] %s\n", curve_png, n_rows, curve_csv))
     }
 
-    # ---- one square 6 x 6 grid per baseline, same data and styling as the long scatter ----
-    # Every panel is one sample, in the row order of the long scatter. Fewer than 36
-    # samples leaves the remaining cells blank; more than 36 is split into pages in the
+    # ---- one 4 x 8 grid (4 rows, 8 columns) per baseline, same data and styling as the long scatter ----
+    # Every panel is one sample, in the row order of the long scatter. Fewer than 32
+    # samples leaves the remaining cells blank; more than 32 is split into pages in the
     # same order, so no sample is dropped.
-    PANELS_PER_PAGE <- 36L
+    PANELS_PER_PAGE <- 32L
     for (bl in BASELINES) {
         d_bl  <- d  %>% filter(baseline == bl)
         st_bl <- st %>% filter(baseline == bl)
         if (nrow(d_bl) == 0) {
-            cat(sprintf("[skip] 6x6 grid for %s / %s: no panels\n", corr_method, bl))
+            cat(sprintf("[skip] 4x8 grid for %s / %s: no panels\n", corr_method, bl))
             next
         }
         ord_bl <- ord[ord %in% unique(st_bl$sample)]
@@ -593,7 +593,7 @@ for (corr_method in corr_methods) {
         for (pg in seq_along(pages)) {
             keep <- pages[[pg]]
             # facet_wrap ignores nrow once the panels fit in fewer rows, so the unused
-            # cells of the 6 x 6 page are held open by empty factor levels. They are
+            # cells of the 4 x 8 page are held open by empty factor levels. They are
             # distinct blank strings, which keeps them unique and leaves the strip blank.
             lev  <- unname(lab_of[keep])
             if (length(lev) < PANELS_PER_PAGE) {
@@ -627,7 +627,7 @@ for (corr_method in corr_methods) {
                               label = sprintf("above y=x: %.1f%%", 100 * frac_method_higher)),
                           inherit.aes = FALSE, hjust = 1, vjust = 0,
                           size = 1.7, colour = "grey15") +
-                facet_wrap(~ row, ncol = 6, drop = FALSE) +
+                facet_wrap(~ row, ncol = 8, drop = FALSE) +
                 coord_cartesian(xlim = c(AXIS_MIN, 1), ylim = c(AXIS_MIN, 1)) +
                 scale_x_continuous(breaks = c(-0.25, 0, 0.5, 1), labels = c("-0.25", "0", "0.5", "1")) +
                 scale_y_continuous(breaks = c(-0.25, 0, 0.5, 1), labels = c("-0.25", "0", "0.5", "1")) +
@@ -646,7 +646,7 @@ for (corr_method in corr_methods) {
                     panel.spacing.x = unit(8, "pt"),
                     panel.spacing.y = unit(4, "pt"),
                     plot.margin = margin(4, 4, 4, 4),
-                    # six columns leave little room per panel, so the shared tick labels
+                    # eight columns leave little room per panel, so the shared tick labels
                     # are shrunk rather than the breaks changed
                     axis.text = element_text(size = 5.5),
                     panel.grid.minor = element_blank(),
@@ -656,11 +656,11 @@ for (corr_method in corr_methods) {
                     legend.text = element_text(size = 6)
                 )
 
-            sq_png <- file.path(out_dir, sprintf("%s_%s_square_6x6%s.png", stem, bl,
+            sq_png <- file.path(out_dir, sprintf("%s_%s_square_4x8%s.png", stem, bl,
                                                  if (length(pages) > 1) sprintf("_page%d", pg) else ""))
             ggsave(sq_png, g,
-                   width  = 6 * SCATTER_SCALE * panel_in + 1.3,
-                   height = 6 * SCATTER_SCALE * panel_in + 0.8,
+                   width  = 8 * SCATTER_SCALE * panel_in + 1.3,
+                   height = 4 * SCATTER_SCALE * panel_in + 0.8,
                    dpi = 200, limitsize = FALSE)
             cat(sprintf("[SAVE] %s  (%d panels)\n", sq_png, length(keep)))
         }

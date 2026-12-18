@@ -346,6 +346,7 @@ if (length(summary_rows) == 0) {
 
 # plot
 sample_levels <- unique(paste(st$folder_name, st$sample_name, sep = " / "))
+combA <- list()  # Figure A data per metric x performance type, reused by the 4 x 6 figure
 for (performance_type in performance_types) {
 performance_column <- if (performance_type == "absolute") "mean_performance" else "mean_residual"
 plot_long <- long
@@ -588,6 +589,8 @@ for (m in metrics) {
             "Y axes are free per panel."),
             file.path(out_dir, paste0(stemA, "_caption.txt")))
         cat("\n[SAVE] ", file.path(out_dir, paste0(stemA, ".png")), "\n", sep = "")
+        combA[[length(combA) + 1]] <- list(d = dA, col = performance_column, m = m,
+                                           pt = performance_type)
     }
     }
     if (!"dropout_sparsity_performance" %in% tasks) next
@@ -662,6 +665,93 @@ for (m in metrics) {
     writeLines(caption_text, file.path(out_dir, paste0(stem, "_caption.txt")))
     cat("\n[SAVE] ", file.path(out_dir, paste0(stem, ".png")), "\n", sep = "")
 }
+}
+
+# Figure A combined: one row per metric x performance type (same data, scales and
+# encodings as the 2 x 3 figures above), columns = samples + mean. Also one file per row.
+if ("dropout_keep_performance" %in% tasks && length(combA) > 0) {
+    lv_all <- c(TRANS_LEVELS, "Input")
+    combA <- combA[order(match(vapply(combA, `[[`, "", "m"), metrics),
+                         match(vapply(combA, `[[`, "", "pt"), c("absolute", "relative")))]
+    # Short column labels: sample name without the "_Multiome..." suffix, "_" -> " ".
+    C_STRIP <- function(x) ifelse(x == "Average / across samples", "Mean",
+                                  gsub("_", " ", sub("_Multiome.*$", "", sub("^.* / ", "", x))))
+    row_plot <- function(e, top = TRUE, bottom = TRUE) {
+        ylab <- if (e$pt == "absolute") '"Mean correlation"' else '"Mean (" * r[recon] - r[input] * ")"'
+        d <- e$d %>% mutate(trans = factor(as.character(trans), levels = lv_all))
+        ggplot(d, aes(x = k_label, y = .data[[e$col]],
+                      colour = trans, shape = trans, linetype = trans, group = trans)) +
+            geom_line(linewidth = 0.2, na.rm = TRUE) +
+            geom_point(size = 0.6, stroke = 0.25, na.rm = TRUE) +
+            facet_wrap(~sample_id, nrow = 1, scales = "free_y",
+                       labeller = labeller(sample_id = C_STRIP)) +
+            scale_colour_manual(values = A_COL, limits = lv_all, labels = A_LAB, name = NULL) +
+            scale_shape_manual(values = A_SHAPE, limits = lv_all, labels = A_LAB, name = NULL) +
+            scale_linetype_manual(values = A_LT, limits = lv_all, labels = A_LAB, name = NULL) +
+            scale_x_discrete(drop = FALSE) +
+            scale_y_continuous(breaks = scales::breaks_pretty(n = 3)) +
+            guides(colour = guide_legend(nrow = 1)) +
+            labs(x = if (bottom) "Keep fraction k (smaller = sparser)" else NULL,
+                 y = parse(text = ylab)) +
+            theme_bw(base_size = 7) +
+            theme(strip.background = element_blank(),
+                  strip.text = if (top) element_text(face = "bold", size = 7) else element_blank(),
+                  axis.text = element_text(size = 6, colour = "grey20"),
+                  axis.text.x = if (bottom) element_text(size = 6, colour = "grey20") else element_blank(),
+                  axis.title.y = element_text(size = 7),
+                  panel.grid.minor = element_blank(),
+                  panel.grid.major = element_line(colour = "grey92", linewidth = 0.3),
+                  panel.border = element_rect(colour = "grey55", linewidth = 0.4),
+                  axis.ticks = element_line(colour = "grey55", linewidth = 0.3),
+                  panel.spacing.y = unit(0.3, "lines"),
+                  panel.spacing.x = unit(0.35, "lines"),
+                  legend.position = "bottom",
+                  legend.text = element_text(size = 7),
+                  legend.key.width = unit(1.4, "lines"),
+                  legend.key.spacing.x = unit(6, "pt"),
+                  plot.margin = margin(1.5, 2, 1.5, 2))
+    }
+    # Row label (e.g. "Pearson / Absolute") as its own left column, spanning the panel rows.
+    add_row_label <- function(e, g) {
+        lab <- sprintf("%s\n%s", switch(e$m, pearson = "Pearson", spearman = "Spearman", e$m),
+                       tools::toTitleCase(e$pt))
+        pr <- g$layout[grepl("^panel", g$layout$name), ]
+        g <- gtable::gtable_add_cols(g, unit(0.34, "in"), 0)
+        gtable::gtable_add_grob(g, grid::textGrob(lab, rot = 90, gp = grid::gpar(fontface = "bold", fontsize = 7.5,
+                                                                                lineheight = 0.95)),
+                                t = min(pr$t), b = max(pr$b), l = 1, clip = "off", name = "row-label")
+    }
+    save_both <- function(p, stem, w, h) {
+        ggsave(file.path(out_dir, paste0(stem, ".png")), p, width = w, height = h, dpi = 600, bg = "white")
+        cat(sprintf("\n[SAVE] %s", file.path(out_dir, paste0(stem, ".png"))), "\n")
+    }
+    n <- length(combA)
+    # Stack the rows with gtable (installed patchwork is incompatible with ggplot2 4):
+    # rbind(size = "max") aligns the panel columns; one shared legend is added at the bottom.
+    rows <- lapply(seq_len(n), function(i) add_row_label(combA[[i]],
+        ggplotGrob(row_plot(combA[[i]], top = i == 1, bottom = i == n) + theme(legend.position = "none"))))
+    leg_src <- ggplotGrob(row_plot(combA[[c(which(vapply(combA, `[[`, "", "pt") == "absolute"), 1)[1]]]))
+    li <- which(leg_src$layout$name == "guide-box-bottom")
+    leg <- leg_src$grobs[[li]]
+    pC <- do.call(rbind, c(rows, size = "max"))
+    pC <- gtable::gtable_add_rows(pC, unit(0.08, "in"))
+    pC <- gtable::gtable_add_rows(pC, leg_src$heights[leg_src$layout$t[li]] + unit(0.1, "in"))
+    pC <- gtable::gtable_add_grob(pC, leg, t = nrow(pC), l = 1, r = ncol(pC))
+    stemAC <- sprintf("dropout_keep_performance_%s_combined", method)
+    save_both(pC, stemAC, 8.5, 0.85 + 0.95 * n)
+    for (e in combA) save_both(add_row_label(e, ggplotGrob(row_plot(e))), sprintf("dropout_keep_performance_%s_%s_%s_row", method, e$m, e$pt), 8.5, 1.65)
+    ids <- levels(combA[[1]]$d$sample_id)
+    write.table(data.frame(column = seq_along(ids), label = C_STRIP(ids),
+                           full_name = ifelse(ids == "Average / across samples",
+                                              "Equally weighted mean across the samples available at each k", ids)),
+                file.path(out_dir, paste0(stemAC, "_column_labels.tsv")), sep = "\t", quote = FALSE, row.names = FALSE)
+    writeLines(paste0(
+        "Rows: metric | performance type (Absolute = mean r_recon; Relative = mean (r_recon - r_input)). ",
+        "Columns: samples (see _column_labels.tsv) and the equally weighted mean across samples. ",
+        "Each panel has its own y axis, as in the 2 x 3 figures. Filled shapes and solid lines: one-shifting; ",
+        "hollow shapes and dashed lines: zero-preserving; grey dotted line with crosses (absolute rows only): ",
+        "raw input vs reference before reconstruction."),
+        file.path(out_dir, paste0(stemAC, "_caption.txt")))
 }
 
 # tables

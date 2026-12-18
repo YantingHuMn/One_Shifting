@@ -155,7 +155,6 @@ for modality in RNA ATAC; do
     done
 done
 
-
 # ## Plot with baseline (single sample)
 trans="log2(count+2)"
 norm="1000"
@@ -242,3 +241,12 @@ Rscript ../One_Shifting/R/figures/average_prediction_bubble_plot.R \
     "/dcs11/hongkai/data/yhu1/One_Shifting_Results" \
     "/dcs11/hongkai/data/yhu1/One_Shifting_Results/Paper_Figures/prediction/avg_bubble"
    
+
+# Spatial
+tsv="../One_Shifting/data/spatial_input_sample_pairs.tsv"
+Rscript ../One_Shifting/R/figures/average_rna_atac_bubble_plot.R \
+    "$BASE_DIR" \
+    "$tsv" \
+    "all" \
+    "col" \
+    "${BASE_DIR}/Paper_Figures/spatial"
