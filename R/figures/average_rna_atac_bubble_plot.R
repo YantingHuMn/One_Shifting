@@ -433,8 +433,8 @@ plot_metric_bubble <- function(avg_df, metric_name, title_text, out_png) {
     plot_df <- avg_df %>%
         group_by(x_group) %>%
         mutate(
-            bubble_rank_residual = rank(avg_rank_residual, ties.method = "first", na.last = "keep"),
-            bubble_rank_perf = rank(avg_rank_perf, ties.method = "first", na.last = "keep")
+            bubble_rank_residual = rank(avg_rank_residual, ties.method = "average", na.last = "keep"),
+            bubble_rank_perf = rank(avg_rank_perf, ties.method = "average", na.last = "keep")
         ) %>%
         ungroup() %>%
         mutate(
