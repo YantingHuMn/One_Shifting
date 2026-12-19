@@ -23,6 +23,8 @@
 #   name of the package output, normally ShiftFormer.
 # Output: the same file names, with <method> = ShiftFormer. Row labels carry the
 # transformation / normalization ShiftFormer's rule used (marked "rule"), not a best pick.
+# Additionally, per correlation method, <stem>_abs_diff_distribution.png: the distribution
+# of per-gene |corr(ShiftFormer) - corr(baseline)|, averaged over samples, one panel per baseline.
 
 suppressPackageStartupMessages({
     library(dplyr)
@@ -526,7 +528,7 @@ for (corr_method in corr_methods) {
     ggsave(png_path, p,
            width  = 3 * SCATTER_SCALE * panel_in + 1.45,
            height = n_rows * SCATTER_SCALE * panel_in + 0.9,
-           dpi = 200, limitsize = FALSE)
+           dpi = 600, limitsize = FALSE)
     write.csv(st %>% select(-row), csv_path, row.names = FALSE)
     cat(sprintf("\n[SAVE] %s  (%d rows x 3)\n[SAVE] %s\n", png_path, n_rows, csv_path))
 
@@ -567,7 +569,7 @@ for (corr_method in corr_methods) {
         ggsave(curve_png, q,
                width  = 3 * panel_in + 1.2,
                height = n_rows * panel_in + 1.9,
-               dpi = 200, limitsize = FALSE)
+               dpi = 600, limitsize = FALSE)
         write.csv(cv %>% select(-row), curve_csv, row.names = FALSE)
         cat(sprintf("[SAVE] %s  (%d rows x 3)\n[SAVE] %s\n", curve_png, n_rows, curve_csv))
     }
@@ -661,7 +663,7 @@ for (corr_method in corr_methods) {
             ggsave(sq_png, g,
                    width  = 8 * SCATTER_SCALE * panel_in + 1.3,
                    height = 4 * SCATTER_SCALE * panel_in + 0.8,
-                   dpi = 200, limitsize = FALSE)
+                   dpi = 600, limitsize = FALSE)
             cat(sprintf("[SAVE] %s  (%d panels)\n", sq_png, length(keep)))
         }
     }
@@ -735,7 +737,7 @@ if (nrow(win_rows) == 0) {
     bar_stem <- sprintf("%s_%s_%s_sample_wins_bar", folder_name, method, modality)
     bar_png  <- file.path(out_dir, paste0(bar_stem, ".png"))
     bar_csv  <- file.path(out_dir, paste0(bar_stem, ".csv"))
-    ggsave(bar_png, bar, width = 5.7, height = 3.45, dpi = 200, limitsize = FALSE)
+    ggsave(bar_png, bar, width = 5.7, height = 3.45, dpi = 600, limitsize = FALSE)
     write.csv(win_stats %>%
                   left_join(bar_totals, by = c("corr_method", "baseline")) %>%
                   arrange(corr_method, baseline, outcome),
@@ -762,17 +764,51 @@ if (nrow(distribution_rows) == 0) {
         cat("\n[skip] sample distributions: density estimation needs at least two samples per group\n")
     } else {
         distribution_colours <- setNames(c("#FADADD", "#BFD7EA", "#A7D7A1"), BASELINES)
+        # darker shades of the same hues for the sample counts, legible as text
+        count_colours <- setNames(c("#C45A6E", "#4A7FB0", "#4E9A47"), BASELINES)
+
+        # Sample counts on each side of 50%, i.e. the sample wins bar folded into this figure:
+        # same rows and the same > 0.5 rule, so the two always agree. One line per baseline,
+        # "<baseline>: k/n", at the left edge for <= 50% and at the right edge for > 50%.
+        side_counts <- distribution_rows %>%
+            group_by(corr_method, baseline) %>%
+            summarise(n_valid = n(),
+                      n_right = sum(pct_genes_improved > 50),
+                      n_left  = n_valid - n_right,
+                      .groups = "drop") %>%
+            mutate(line = as.integer(baseline))
+        side_labels <- bind_rows(
+            side_counts %>% transmute(corr_method, baseline, line, x = 2, hjust = 0,
+                                      label = sprintf("%s: %d/%d", baseline, n_left, n_valid)),
+            side_counts %>% transmute(corr_method, baseline, line, x = 98, hjust = 1,
+                                      label = sprintf("%s: %d/%d", baseline, n_right, n_valid))
+        ) %>%
+            # y = Inf with growing vjust stacks the lines down from the panel top
+            mutate(vjust = 1.4 + 1.25 * line)
+        side_headers <- data.frame(
+            corr_method = factor(rep(corr_methods, each = 2), levels = corr_methods),
+            x = rep(c(2, 98), length(corr_methods)), hjust = rep(c(0, 1), length(corr_methods)),
+            label = rep(c("≤50%", ">50%"), length(corr_methods)), vjust = 1.4)
+
         distribution <- ggplot(density_rows,
                                aes(x = pct_genes_improved, fill = baseline, colour = baseline)) +
             # Common bandwidth in percentage points; reflection respects the 0--100 bounds.
             geom_density(alpha = 0.4, position = "identity", linewidth = 0.5,
                          bw = 5, bounds = c(0, 100)) +
             geom_vline(xintercept = 50, linetype = "dashed", colour = "grey45", linewidth = 0.4) +
+            geom_text(data = side_headers, aes(x = x, y = Inf, label = label, hjust = hjust, vjust = vjust),
+                      inherit.aes = FALSE, size = 2.6, fontface = "bold", colour = "grey30") +
+            # colour set per row outside aes(), so the text does not share the pale outline scale
+            geom_text(data = side_labels,
+                      aes(x = x, y = Inf, label = label, hjust = hjust, vjust = vjust),
+                      inherit.aes = FALSE, size = 2.6, fontface = "bold",
+                      colour = unname(count_colours[as.character(side_labels$baseline)])) +
             scale_fill_manual(values = distribution_colours, drop = FALSE, name = "Baseline") +
             scale_colour_manual(values = distribution_colours, drop = FALSE, name = "Baseline") +
             scale_x_continuous(limits = c(0, 100), breaks = seq(0, 100, 25),
                                expand = expansion(mult = c(0, 0))) +
-            scale_y_continuous(expand = expansion(mult = c(0, 0.08))) +
+            # headroom above the densities for the count lines
+            scale_y_continuous(expand = expansion(mult = c(0, 0.45))) +
             facet_wrap(~ corr_method, nrow = 1,
                        labeller = as_labeller(function(x) vapply(as.character(x), corr_display, character(1)))) +
             labs(
@@ -804,10 +840,108 @@ if (nrow(distribution_rows) == 0) {
         distribution_png <- file.path(out_dir, paste0(distribution_stem, ".png"))
         distribution_csv <- file.path(out_dir, paste0(distribution_stem, ".csv"))
         ggsave(distribution_png, distribution, width = 5.7, height = 3.45,
-               dpi = 200, limitsize = FALSE)
+               dpi = 600, limitsize = FALSE)
         write.csv(distribution_rows, distribution_csv, row.names = FALSE)
         cat(sprintf("\n[SAVE] %s\n[SAVE] %s\n", distribution_png, distribution_csv))
     }
+}
+
+# ------------------------------------------------------------------ per-gene |difference| distributions
+# The scatter / wins figures classify each gene as above or below y = x, which counts a
+# gene 0.001 above the diagonal the same as one 0.3 above. Here each gene contributes
+# |corr(method) - corr(baseline)| instead. Per (correlation, baseline, sample) the genes
+# are binned on a common grid into a density (histogram over the full 0..2 range, so the
+# tail beyond the plotted x range keeps its mass); the samples are then averaged with
+# equal weight, so a sample with many genes does not dominate. Thin grey lines are the
+# individual samples, the coloured line their average.
+ABS_BIN <- 0.01
+abs_breaks <- seq(0, 2, by = ABS_BIN)
+abs_mids <- head(abs_breaks, -1) + ABS_BIN / 2
+
+abs_density_one <- function(a) {
+    h <- hist(pmin(a, 2), breaks = abs_breaks, plot = FALSE, include.lowest = TRUE, right = FALSE)
+    data.frame(abs_diff = abs_mids, density = h$counts / (sum(h$counts) * ABS_BIN))
+}
+
+abs_dat <- dat %>% mutate(abs_diff = abs(y - x))
+abs_sample_stats <- abs_dat %>%
+    group_by(corr_method, baseline, sample) %>%
+    summarise(n_genes = n(),
+              mean_abs_diff = mean(abs_diff), median_abs_diff = median(abs_diff),
+              q90_abs_diff = unname(quantile(abs_diff, 0.9)),
+              frac_lt_0.02 = mean(abs_diff < 0.02), frac_lt_0.05 = mean(abs_diff < 0.05),
+              frac_lt_0.1 = mean(abs_diff < 0.1),
+              .groups = "drop")
+abs_sample_dens <- abs_dat %>%
+    group_by(corr_method, baseline, sample) %>%
+    group_modify(~ abs_density_one(.x$abs_diff)) %>%
+    ungroup()
+abs_mean_dens <- abs_sample_dens %>%
+    group_by(corr_method, baseline, abs_diff) %>%
+    summarise(density = mean(density), n_samples = n(), .groups = "drop")
+abs_panel_lab <- abs_sample_stats %>%
+    group_by(corr_method, baseline) %>%
+    summarise(lab = sprintf("%d samples\nmean |Δ|: %.3f\nmedian |Δ|: %.3f\ngenes |Δ| < 0.05: %.1f%%\ngenes |Δ| < 0.1: %.1f%%",
+                            n(), mean(mean_abs_diff), mean(median_abs_diff),
+                            100 * mean(frac_lt_0.05), 100 * mean(frac_lt_0.1)),
+              .groups = "drop")
+
+for (corr_method in corr_methods) {
+    sd_c <- abs_sample_dens %>% filter(corr_method == !!corr_method)
+    if (nrow(sd_c) == 0) {
+        cat(sprintf("[skip] |difference| distribution for %s: no panels\n", corr_method))
+        next
+    }
+    md_c <- abs_mean_dens  %>% filter(corr_method == !!corr_method)
+    lb_c <- abs_panel_lab  %>% filter(corr_method == !!corr_method)
+    ss_c <- abs_sample_stats %>% filter(corr_method == !!corr_method)
+    # x range: the 99th percentile of the per-sample 90th percentiles, rounded up to 0.05,
+    # so the bulk is readable and one long-tailed sample does not stretch every panel
+    x_max <- max(0.1, ceiling(quantile(ss_c$q90_abs_diff, 0.99) / 0.05) * 0.05)
+    y_max <- max(md_c$density[md_c$abs_diff <= x_max]) * 1.6
+    sd_c <- sd_c %>% mutate(baseline = factor(baseline, levels = BASELINES))
+    md_c <- md_c %>% mutate(baseline = factor(baseline, levels = BASELINES))
+    lb_c <- lb_c %>% mutate(baseline = factor(baseline, levels = BASELINES))
+
+    abs_colours <- setNames(c("#D06A7E", "#4E86B8", "#4E9A47"), BASELINES)
+    ap <- ggplot() +
+        geom_line(data = sd_c, aes(x = abs_diff, y = density, group = sample),
+                  colour = "grey70", linewidth = 0.25, alpha = 0.6) +
+        geom_line(data = md_c, aes(x = abs_diff, y = density, colour = baseline), linewidth = 0.9) +
+        geom_text(data = lb_c, aes(x = x_max, y = y_max, label = lab),
+                  hjust = 1, vjust = 1, size = 2.4, lineheight = 0.95, colour = "grey15") +
+        scale_colour_manual(values = abs_colours, guide = "none") +
+        facet_wrap(~ baseline, nrow = 1,
+                   labeller = as_labeller(function(x) sprintf("%s vs %s", method_display, x))) +
+        coord_cartesian(xlim = c(0, x_max), ylim = c(0, y_max)) +
+        scale_x_continuous(expand = expansion(mult = c(0, 0.02))) +
+        scale_y_continuous(expand = expansion(mult = c(0, 0))) +
+        labs(
+            title = sprintf("Per-gene |%s − baseline| · %s input · %s reference · %s",
+                            method_display, modality, other_modality, corr_display(corr_method)),
+            subtitle = sprintf("grey: one sample each; coloured: average density over samples (bin %.2f); text: sample averages",
+                               ABS_BIN),
+            x = sprintf("|%s − baseline| per gene", corr_display(corr_method)),
+            y = "Density"
+        ) +
+        theme_bw(base_size = 9) +
+        theme(
+            strip.text = element_text(size = 10, face = "bold"),
+            strip.background = element_blank(),
+            panel.grid.minor = element_blank(),
+            panel.spacing.x = unit(12, "pt"),
+            plot.title = element_text(face = "bold", size = 9.5),
+            plot.subtitle = element_text(size = 7.5, colour = "grey30"),
+            plot.margin = margin(4, 8, 4, 4)
+        )
+
+    abs_stem <- sprintf("%s_%s_%s_%s_abs_diff_distribution", folder_name, method, modality, corr_method)
+    abs_png <- file.path(out_dir, paste0(abs_stem, ".png"))
+    ggsave(abs_png, ap, width = 3 * panel_in + 1.6, height = panel_in + 1.3, dpi = 600, limitsize = FALSE)
+    write.csv(ss_c, file.path(out_dir, paste0(abs_stem, "_per_sample.csv")), row.names = FALSE)
+    write.csv(abs_mean_dens %>% filter(corr_method == !!corr_method),
+              file.path(out_dir, paste0(abs_stem, "_mean_density.csv")), row.names = FALSE)
+    cat(sprintf("\n[SAVE] %s\n[SAVE] %s_per_sample.csv / _mean_density.csv\n", abs_png, abs_stem))
 }
 
 # ------------------------------------------------------------------ report

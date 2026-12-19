@@ -752,6 +752,69 @@ if ("dropout_keep_performance" %in% tasks && length(combA) > 0) {
         "hollow shapes and dashed lines: zero-preserving; grey dotted line with crosses (absolute rows only): ",
         "raw input vs reference before reconstruction."),
         file.path(out_dir, paste0(stemAC, "_caption.txt")))
+
+    # Mean-only summary: the "Mean" column of the combined figure as a 2 x 2 grid
+    # (rows = metric, columns = performance type), with the across-sample SD as error bars.
+    sdA <- bind_rows(lapply(combA, function(e) e$d %>%
+        filter(sample_id != "Average / across samples", is.finite(.data[[e$col]])) %>%
+        group_by(keep_fraction, k_label, trans) %>%
+        summarise(mean = mean(.data[[e$col]]), sd = sd(.data[[e$col]]), n_samples = n(),
+                  .groups = "drop") %>%
+        mutate(metric = e$m, performance_type = e$pt)))
+    sdA <- sdA %>% mutate(
+        trans = factor(as.character(trans), levels = lv_all),
+        metric_lab = factor(unname(c(pearson = "Pearson", spearman = "Spearman")[metric]),
+                            levels = c("Pearson", "Spearman")),
+        pt_lab = factor(ifelse(performance_type == "absolute", '"Absolute: mean " * r[recon]',
+                               '"Relative: mean (" * r[recon] - r[input] * ")"'),
+                        levels = c('"Absolute: mean " * r[recon]',
+                                   '"Relative: mean (" * r[recon] - r[input] * ")"')))
+    # facet_wrap (not facet_grid) so each of the four panels gets its own y axis
+    sdA <- sdA %>% arrange(metric_lab, pt_lab) %>%
+        mutate(panel = paste0('bold("', metric_lab, '")', ' * "  |  " * ', pt_lab),
+               panel = factor(panel, levels = unique(panel)))
+    dodge <- position_dodge(width = 0.55)
+    pM <- ggplot(sdA, aes(x = k_label, y = mean, colour = trans, shape = trans,
+                          linetype = trans, group = trans)) +
+        geom_errorbar(aes(ymin = mean - sd, ymax = mean + sd), width = 0.25, linewidth = 0.25,
+                      linetype = "solid", position = dodge, na.rm = TRUE, show.legend = FALSE) +
+        geom_line(linewidth = 0.3, position = dodge, na.rm = TRUE) +
+        geom_point(size = 0.9, stroke = 0.35, position = dodge, na.rm = TRUE) +
+        facet_wrap(~panel, ncol = 2, scales = "free_y", labeller = label_parsed) +
+        scale_colour_manual(values = A_COL, limits = lv_all, labels = A_LAB, name = NULL) +
+        scale_shape_manual(values = A_SHAPE, limits = lv_all, labels = A_LAB, name = NULL) +
+        scale_linetype_manual(values = A_LT, limits = lv_all, labels = A_LAB, name = NULL) +
+        scale_x_discrete(drop = FALSE) +
+        scale_y_continuous(breaks = scales::breaks_pretty(n = 4)) +
+        guides(colour = guide_legend(nrow = 2, byrow = TRUE)) +
+        labs(x = "Keep fraction k (smaller = sparser)",
+             y = sprintf("Mean across samples ± SD (n = %d)", max(sdA$n_samples))) +
+        theme_bw(base_size = 8) +
+        theme(strip.background = element_blank(),
+              strip.text = element_text(face = "bold", size = 8),
+              axis.text = element_text(size = 7, colour = "grey20"),
+              panel.grid.minor = element_blank(),
+              panel.grid.major = element_line(colour = "grey92", linewidth = 0.3),
+              panel.border = element_rect(colour = "grey55", linewidth = 0.4),
+              axis.ticks = element_line(colour = "grey55", linewidth = 0.3),
+              panel.spacing = unit(0.6, "lines"),
+              legend.position = "bottom",
+              legend.text = element_text(size = 7.5),
+              legend.key.width = unit(1.6, "lines"),
+              legend.key.spacing.x = unit(6, "pt"),
+              plot.margin = margin(3, 4, 3, 3))
+    stemAM <- sprintf("dropout_keep_performance_%s_mean_sd", method)
+    save_both(pM, stemAM, 6.2, 1.4 + 2.1 * ceiling(nlevels(sdA$panel) / 2))
+    write.csv(sdA %>% select(metric, performance_type, keep_fraction, trans, mean, sd, n_samples) %>%
+                  arrange(metric, performance_type, trans, keep_fraction),
+              file.path(out_dir, paste0(stemAM, ".csv")), row.names = FALSE)
+    writeLines(paste0(
+        "Rows: metric; columns: performance type (Absolute = mean r_recon; Relative = mean (r_recon - r_input)). ",
+        "Points: equally weighted mean across samples at each keep fraction k (same values as the Mean column of ",
+        "the combined figure); error bars: ± 1 SD across samples. Points are dodged horizontally to avoid overlap. ",
+        "Filled shapes and solid lines: one-shifting; hollow shapes and dashed lines: zero-preserving; grey dotted ",
+        "line with crosses (absolute column only): raw input vs reference before reconstruction."),
+        file.path(out_dir, paste0(stemAM, "_caption.txt")))
 }
 
 # tables

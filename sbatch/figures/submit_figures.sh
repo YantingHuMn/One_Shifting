@@ -231,6 +231,20 @@ for method in Transformer_denoise; do
         "dropout_keep_performance"
 done
 
+## Dropout single sample scatter plot: one row of 5 scatters (k = 0.3, 0.5, 0.7, 0.9, 1),
+## trans and norm fixed so dropout is the only thing that changes
+folder_name="HCA"
+sample_name="HSB5871"
+norm="1000000"
+trans="sqrt+1"
+method="Transformer_denoise"
+for metric in pearson spearman; do
+    Rscript ../One_Shifting/R/figures/sample_scatter_dropout.R \
+        "$BASE_DIR" "$folder_name" "$sample_name" "$method" "$metric" "$trans" "$norm" \
+        "${BASE_DIR}/Paper_Figures/dropout_sparsity/sample_eg/${sample_name}_INPUT_ATAC_${method}_${metric}_trans_${trans}_norm_${norm}_dropout_scatter.png" \
+        "${BASE_DIR}/Paper_Figures/dropout_sparsity/${method}/dropout_sparsity_performance_${method}_sample_level.csv"
+done
+
 
 # MLP
 Rscript ../One_Shifting/R/figures/combine_prediction_tasks.R \
@@ -250,3 +264,11 @@ Rscript ../One_Shifting/R/figures/average_rna_atac_bubble_plot.R \
     "all" \
     "col" \
     "${BASE_DIR}/Paper_Figures/spatial"
+
+Rscript ../One_Shifting/R/figures/run_paper_figure_spatial_baseline_vs_ShiftFormer_grid.R \
+    "$BASE_DIR" \
+    "spatial" \
+    "ShiftFormer" \
+    "${BASE_DIR}/Paper_Figures/baseline_compare_spatial" \
+    "pearson,spearman" \
+    "$tsv"
